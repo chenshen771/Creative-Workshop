@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>数字化仿真 · 前沿研发 3D</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;background:#05080f;color:#cfe8ff;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden;overscroll-behavior:none}
+#app{display:flex;flex-direction:column;height:100%;padding-top:env(safe-area-inset-top,0)}
+#stage{position:relative;flex:1;min-height:0;background:radial-gradient(ellipse at 50% 40%,#0c1a2e 0%,#05080f 75%)}
+#cv{width:100%;height:100%;display:block;touch-action:none}
+#hud{position:absolute;top:8px;left:10px;right:10px;display:flex;justify-content:space-between;pointer-events:none;font-size:11px;color:#4fd8ff;letter-spacing:1px}
+#hud i{font-style:normal;color:#5b7a99}
+#fm{position:absolute;top:30px;left:10px;max-width:92%;font:12px/1.55 "SF Mono",Consolas,monospace;color:#7dffd4;background:rgba(5,15,25,.55);border:1px solid rgba(79,216,255,.3);border-radius:8px;padding:6px 9px;pointer-events:none;white-space:pre-wrap;text-shadow:0 0 6px rgba(125,255,212,.5)}
+#pop{position:absolute;left:10px;right:10px;bottom:8px;background:rgba(6,16,30,.92);border:1px solid #4fd8ff;border-radius:10px;padding:9px 12px;font-size:13px;line-height:1.6;display:none;box-shadow:0 0 14px rgba(79,216,255,.25)}
+#pop b{color:#ffd76a;font-size:14px}#pop div{color:#cfe8ff}#pop small{color:#5b7a99}
+#panel{background:#08111d;border-top:1px solid #1b3550;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0));}
+#ti{font-size:16px;font-weight:700;color:#4fd8ff;margin-bottom:4px}
+#tx{font-size:14px;line-height:1.65;color:#b8d2ea;min-height:92px}
+#nav{display:flex;align-items:center;gap:10px;margin-top:8px}
+#nav button{flex:1;height:44px;border-radius:10px;border:1px solid #2a5a85;background:#0e2238;color:#4fd8ff;font-size:15px;font-weight:600}
+#nav button:active{background:#17406a}#nav button:disabled{opacity:.3}
+#pg{min-width:48px;text-align:center;font-size:13px;color:#7da0c0}
+#err{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:20px;text-align:center;color:#ff8a8a}
+</style>
+</head>
+<body>
+<div id="app">
+ <div id="stage">
+  <canvas id="cv"></canvas>
+  <div id="hud"><span>SIM·LAB // DIGITAL TWIN</span><i>单指旋转 · 双指缩放 · 点击模型</i></div>
+  <div id="fm"></div>
+  <div id="pop"></div>
+  <div id="err">Three.js 加载失败，请检查网络后刷新</div>
+ </div>
+ <div id="panel">
+  <div id="ti"></div><div id="tx"></div>
+  <div id="nav"><button id="pv">‹ 上一页</button><span id="pg"></span><button id="nx">下一页 ›</button></div>
+ </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+if(typeof THREE==='undefined'){document.getElementById('err').style.display='flex'}else{
+const $=id=>document.getElementById(id);
+const C=$('cv'),R=new THREE.WebGLRenderer({canvas:C,antialias:true,powerPreference:'high-performance'});
+R.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+const S=new THREE.Scene();S.fog=new THREE.Fog(0x05080f,10,26);
+const cam=new THREE.PerspectiveCamera(45,1,.1,50);
+S.add(new THREE.AmbientLight(0x7090b0,.9));
+const dl=new THREE.DirectionalLight(0xffffff,1);dl.position.set(3,5,4);S.add(dl);
+const pl=new THREE.PointLight(0x00e5ff,1.3,22);pl.position.set(-4,2,4);S.add(pl);
+const H=new THREE.Group();H.rotation.order='YXZ';S.add(H);
+// 星空与网格
+{const a=[];for(let i=0;i<140;i++){const v=new THREE.Vector3().randomDirection?0:0;const th=Math.random()*6.283,ph=Math.acos(2*Math.random()-1),r=15;a.push(r*Math.sin(ph)*Math.cos(th),r*Math.cos(ph),r*Math.sin(ph)*Math.sin(th))}
+const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(a,3));S.add(new THREE.Points(g,new THREE.PointsMaterial({color:0x4fd8ff,size:.06})));
+const gr=new THREE.GridHelper(16,16,0x1b4a6e,0x0f2b42);gr.position.y=-3.2;S.add(gr)}
+
+const M=(c,o)=>new THREE.MeshPhongMaterial(Object.assign({color:c,shininess:70},o||{}));
+const mesh=(g,c,info,o)=>{const m=new THREE.Mesh(g,M(c,o));if(info)m.userData.info=info;return m};
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+function bond(a,b,c,r){const d=b.clone().sub(a),L=d.length(),m=new THREE.Mesh(new THREE.CylinderGeometry(r||.05,r||.05,L,6),M(c||0x9fb4c8));m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(V(0,1,0),d.normalize());return m}
+
+// ---------- 场景1 晶体 ----------
+function s1(){const g=new THREE.Group(),n=4,sp=.85,o=-(n-1)*sp/2,L=[];let k=0,dop;
+ const im=new THREE.InstancedMesh(new THREE.SphereGeometry(.16,10,8),M(0x39a7ff),n*n*n-1),d=new THREE.Object3D();
+ im.userData.info={t:'硅晶格（4×4×4 超胞）',p:['结构：金刚石立方，示意为简立方网格','晶格常数：a ≈ 5.43 Å','DFT(PBE) 带隙 ≈ 0.6 eV（实验 1.12 eV，系统性偏低）','超胞原子数：64 位点']};
+ for(let x=0;x<n;x++)for(let y=0;y<n;y++)for(let z=0;z<n;z++){const p=V(o+x*sp,o+y*sp,o+z*sp);
+  if(x==1&&y==2&&z==1)dop=p.clone();else{d.position.copy(p);d.updateMatrix();im.setMatrixAt(k++,d.matrix)}
+  if(x<n-1)L.push(p.x,p.y,p.z,p.x+sp,p.y,p.z);if(y<n-1)L.push(p.x,p.y,p.z,p.x,p.y+sp,p.z);if(z<n-1)L.push(p.x,p.y,p.z,p.x,p.y,p.z+sp)}
+ g.add(im);const lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.Float32BufferAttribute(L,3));g.add(new THREE.LineSegments(lg,new THREE.LineBasicMaterial({color:0x1f6a9a})));
+ const dm=mesh(new THREE.SphereGeometry(.26,14,10),0xff9a3c,{t:'掺杂原子（磷 P）',p:['浓度：1/64 ≈ 1.56%','作用：提供自由电子（n 型）','DFT 输出：形成能、电荷密度、态密度','筛选：高通量比较数千种掺杂方案']},{emissive:0x884400});dm.position.copy(dop);g.add(dm);
+ const e=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(3.4,3.4,3.4)),new THREE.LineBasicMaterial({color:0x4fd8ff,transparent:true,opacity:.5}));g.add(e);
+ g.userData.tick=t=>{dm.scale.setScalar(1+.18*Math.sin(t*3))};return g}
+
+// ---------- 场景2 药物分子 ----------
+function s2(){const g=new THREE.Group();
+ const pk=mesh(new THREE.IcosahedronGeometry(2.6,1),0x2a7fff,{t:'靶点蛋白口袋',p:['原子数（含溶剂）：约 5×10⁴ 级','力场：AMBER / CHARMM 类','模拟时长：100 ns ~ µs','关注：氢键、疏水接触、构象变化']},{wireframe:true,transparent:true,opacity:.55});g.add(pk);
+ const lig=new THREE.Group(),cs=[0xff5a5a,0xffd76a,0x7dffd4];
+ for(let i=0;i<6;i++){const a=i/6*6.283,p=V(Math.cos(a)*.6,Math.sin(a)*.6,0);const s=mesh(new THREE.SphereGeometry(.17,10,8),cs[i%3],{t:'候选配体分子',p:['时间步长：2 fs','结合自由能 ΔG ≈ −9 kcal/mol（示例值）','方法：对接 + MD + 自由能微扰','用途：虚拟筛选百万级分子库']});s.position.copy(p);lig.add(s);
+  const q=V(Math.cos((i+1)/6*6.283)*.6,Math.sin((i+1)/6*6.283)*.6,0);lig.add(bond(p,q));
+  if(i%2==0){const o2=p.clone().multiplyScalar(1.9).add(V(0,0,.3*(i-2)/2)),s2=mesh(new THREE.SphereGeometry(.13,8,6),0xffffff,lig.children[0].userData.info);s2.position.copy(o2);lig.add(s2,bond(p,o2))}}
+ g.add(lig);
+ const a=[];for(let i=0;i<110;i++){const v=V(Math.random()-.5,Math.random()-.5,Math.random()-.5).normalize().multiplyScalar(1.2+Math.random()*1.3);a.push(v.x,v.y,v.z)}
+ const wg=new THREE.BufferGeometry();wg.setAttribute('position',new THREE.Float32BufferAttribute(a,3));const w=new THREE.Points(wg,new THREE.PointsMaterial({color:0x66ccff,size:.07}));w.userData.info={t:'溶剂水分子（显式）',p:['水模型：TIP3P','周期边界条件','恒温恒压：NPT 系综']};g.add(w);
+ g.userData.tick=t=>{lig.rotation.z=t*.6;lig.rotation.x=Math.sin(t*.8)*.5;lig.position.set(Math.sin(t*1.7)*.15,Math.cos(t*2.1)*.15,0);w.rotation.y=t*.15};return g}
+
+// ---------- 场景3 骨骼 ----------
+function s3(){const g=new THREE.Group(),sg=new THREE.CylinderGeometry(.55,.75,4.2,14,10),ps=sg.attributes.position,col=[],c=new THREE.Color();
+ for(let i=0;i<ps.count;i++){const s=1-Math.min(1,Math.abs(ps.getY(i))/2.1);c.setHSL(.62-.62*s,.9,.5);col.push(c.r,c.g,c.b)}
+ sg.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+ const bi={t:'股骨有限元模型',p:['皮质骨杨氏模量 ≈ 17 GPa','网格：10⁵–10⁶ 个单元','载荷：行走时约 2–3 倍体重','云图：红=高应力，蓝=低应力']};
+ const b=mesh(sg,0xffffff,bi,{vertexColors:true});g.add(b);
+ const hd=mesh(new THREE.SphereGeometry(.95,16,12),0xd8c7a0,bi);hd.position.set(-.55,2.3,0);g.add(hd);
+ [-.45,.45].forEach(x=>{const k=mesh(new THREE.SphereGeometry(.6,12,10),0xd8c7a0,bi);k.position.set(x,-2.3,0);g.add(k)});
+ const ii={t:'钛合金接骨板与螺钉',p:['钛合金杨氏模量 ≈ 110 GPa','刚度远高于骨 → 应力遮挡风险','优化：拓扑优化 / 多孔点阵降刚度','设计依据：患者 CT 个性化建模']};
+ const pt=mesh(new THREE.BoxGeometry(.16,2.4,.5),0xcfd8dc,ii);pt.position.set(.82,0,0);g.add(pt);
+ [-.8,0,.8].forEach(y=>{const s=mesh(new THREE.CylinderGeometry(.07,.07,1.1,8),0xcfd8dc,ii);s.rotation.z=Math.PI/2;s.position.set(.4,y,0);g.add(s)});
+ const ar=new THREE.ArrowHelper(V(0,-1,0),V(-.55,4.6,0),1.7,0xff5252,.45,.3);ar.userData.info={t:'体重载荷',p:['方向：沿股骨头向下','加载方式：静态 + 步态循环','输出：位移、应力、应变能密度']};g.add(ar);
+ g.rotation.z=.2;g.userData.tick=t=>{ar.scale.setScalar(1+.05*Math.sin(t*4))};return g}
+
+// ---------- 场景4 精密机械 ----------
+function gear(r,n,c,info){const g=new THREE.Group();g.add(mesh(new THREE.CylinderGeometry(r,r,.5,28).rotateX(Math.PI/2),c,info));
+ for(let i=0;i<n;i++){const a=i/n*6.2832,t=mesh(new THREE.BoxGeometry(.26,.22,.5),c,info);t.position.set(Math.cos(a)*(r+.08),Math.sin(a)*(r+.08),0);t.rotation.z=a;g.add(t)}
+ g.add(mesh(new THREE.CylinderGeometry(.3,.3,.9,12).rotateX(Math.PI/2),0x222b38,info));return g}
+function s4(){const g=new THREE.Group(),i1={t:'精密齿轮副（数字孪生）',p:['传动比：12:9 = 1.33','压力角：20°（典型）','加工精度：微米级（IT5–IT6）','模型：多体动力学 + 接触有限元']};
+ const A=gear(1.2,12,0x4a90d9,i1),B=gear(.9,9,0x3fd0a8,i1);A.position.x=-1.3;B.position.x=1.3;
+ const hs=mesh(new THREE.SphereGeometry(.14,10,8),0xff3b3b,{t:'齿根应力集中点',p:['位置：齿根圆角','峰值应力：约为名义值 2–3 倍','判据：弯曲疲劳 S-N 曲线','改进：圆角优化 / 齿形修缘']},{emissive:0xaa0000});hs.position.set(1.05,0,.3);A.add(hs);
+ const bs=mesh(new THREE.BoxGeometry(5.6,.2,1.6),0x1c2938,i1);bs.position.y=-1.7;g.add(A,B,bs);
+ g.rotation.x=.2;g.userData.tick=t=>{A.rotation.z=t*.8;B.rotation.z=-t*.8*12/9};return g}
+
+// ---------- 场景5 托卡马克 ----------
+function tk(u,r){const q=3,th=u*q,R0=2.2;return[(R0+r*Math.cos(th))*Math.cos(u),r*Math.sin(th),(R0+r*Math.cos(th))*Math.sin(u)]}
+function s5(){const g=new THREE.Group();
+ g.add(mesh(new THREE.TorusGeometry(2.2,1,10,36),0x5588bb,{t:'真空室',p:['材料：不锈钢 / 钨偏滤器','腔内真空度：近超高真空','热负荷：偏滤器 ~10 MW/m²级']},{wireframe:true,transparent:true,opacity:.35}));
+ g.add(mesh(new THREE.TorusGeometry(2.2,.45,10,40),0xff7a3c,{t:'等离子体',p:['温度 ≈ 1.5×10⁸ K（ITER 设计量级）','环径比 R/a = 2.2/0.45 ≈ 4.9','模拟：MHD 平衡 + 不稳定性','风险：边缘局域模、破裂']},{emissive:0xaa3300,transparent:true,opacity:.75}));
+ for(let i=0;i<12;i++){const p=i/12*6.2832,c=mesh(new THREE.TorusGeometry(1.4,.08,6,22),0x3fd0ff,{t:'环向场线圈',p:['数量：12 个（示意）','超导磁体产生约 5 T 量级环向场','仿真：电流与磁场位形优化']});c.position.set(Math.cos(p)*2.2,0,Math.sin(p)*2.2);c.rotation.y=-p;g.add(c)}
+ const a=[];for(let i=0;i<=240;i++)a.push(...tk(i/240*6.2832,.45));
+ const lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.Float32BufferAttribute(a,3));g.add(new THREE.Line(lg,new THREE.LineBasicMaterial({color:0xffe08a})));
+ const N=40,pa=new Float32Array(N*3),pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(pa,3));
+ const pp=new THREE.Points(pg,new THREE.PointsMaterial({color:0xffffff,size:.13}));pp.userData.info={t:'带电粒子 / 磁力线',p:['磁力线安全因子 q = 3','粒子沿螺旋磁力线运动','q 过低 → 扭曲不稳定']};g.add(pp);
+ g.rotation.x=.5;g.userData.tick=t=>{for(let i=0;i<N;i++){const v=tk(t*.9+i/N*6.2832*2,.45);pa.set(v,i*3)}pg.attributes.position.needsUpdate=true};return g}
+
+// ---------- 场景6 总结 ----------
+function s6(){const g=new THREE.Group(),ring=new THREE.Group();
+ const ct=mesh(new THREE.DodecahedronGeometry(.9),0xffd76a,{t:'实体实验 · 现实世界',p:['验证模型假设与边界条件','校准参数（如 DFT 带隙偏差）','仿真预测，实验裁决——不可替代']},{emissive:0x664400});g.add(ct);
+ const nd=[['DFT·晶体',0x39a7ff,'Kohn-Sham 方程','尺度：电子 / 原子'],['MD·药物',0x7dffd4,'牛顿方程 + 力场','尺度：纳米 / 纳秒'],['FEM·结构',0xff7a7a,'K·u = F','尺度：毫米–米'],['MHD·聚变',0xff9a3c,'磁流体方程组','尺度：米 / 毫秒']];
+ nd.forEach((n,i)=>{const a=i/4*6.2832,p=V(Math.cos(a)*2.5,0,Math.sin(a)*2.5),s=mesh(new THREE.OctahedronGeometry(.45),n[1],{t:n[0],p:[n[2],n[3],'局限：模型假设 + 数值近似','须经实体实验校验']},{emissive:n[1],emissiveIntensity:.25});s.position.copy(p);ring.add(s);
+  ring.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(0,0,0),p]),new THREE.LineBasicMaterial({color:n[1],transparent:true,opacity:.5})))});
+ ring.add(new THREE.Mesh(new THREE.TorusGeometry(2.5,.012,4,64).rotateX(Math.PI/2),new THREE.MeshBasicMaterial({color:0x4fd8ff})));
+ g.add(ring);
+ const sp=mesh(new THREE.SphereGeometry(.17,10,8),0xffffff,{t:'意外发现 ✦',p:['青霉素（1928）：培养皿污染','石墨烯（2004）：胶带剥离石墨','启示：异常现象是未被建模的信号']},{emissive:0xffffff});g.add(sp);
+ g.rotation.x=.45;g.userData.tick=t=>{ring.rotation.y=t*.35;ct.rotation.y=t*.5;sp.position.set(Math.sin(t*1.3)*1.6,Math.sin(t*2.1)*1.2+1.4,Math.cos(t*.9)*1.6);sp.scale.setScalar(.8+.4*Math.abs(Math.sin(t*5)))};return g}
+
+const F={dft:'DFT（Kohn-Sham）\n[−ħ²∇²/2m + V_eff(r)]ψᵢ = εᵢψᵢ\nρ(r) = Σᵢ|ψᵢ(r)|²',md:'分子动力学\nmᵢ d²rᵢ/dt² = −∇ᵢU(r₁…r_N)',fem:'有限元\nK·u = F ，σ = D·ε',mhd:'磁流体力学\nρ(∂v/∂t+v·∇v) = −∇p + J×B\n∂B/∂t = ∇×(v×B) + η∇²B'};
+const SC=[
+{n:'晶体新材料',b:s1,f:F.dft,x:'数字化方式：用 DFT 在计算机中搭建原子晶胞，求解电子结构，预测带隙、形成能与稳定性，再高通量筛选掺杂方案。\n工程作用：先算后做，把数月试错压缩为数天，锁定高潜力配方。'},
+{n:'药物分子',b:s2,f:F.md,x:'数字化方式：为蛋白与配体建立原子级力场模型，以飞秒步长推演结合过程，估算结合自由能。\n工程作用：虚拟筛选海量分子，提前淘汰无效候选，降低研发成本。'},
+{n:'医疗骨骼力学',b:s3,f:F.fem,x:'数字化方式：CT 重建骨骼几何，划分网格，赋予材料属性，施加体重与肌肉载荷做有限元分析。\n工程作用：定制植入物，预判应力遮挡与骨折风险。'},
+{n:'工业精密机械',b:s4,f:F.fem,x:'数字化方式：参数化 CAD + 多体动力学 + 接触有限元，虚拟运转齿轮副并读取齿根应力与振动。\n工程作用：数字孪生迭代，减少样机轮次，提前定位疲劳薄弱点。'},
+{n:'托卡马克核聚变',b:s5,f:F.mhd,x:'数字化方式：用磁流体力学方程耦合等离子体与磁场，模拟约束、不稳定性与破裂，优化线圈电流。\n工程作用：在造价极高的装置建成前验证方案，降低实验风险。'},
+{n:'全局原理总结',b:s6,f:Object.values(F).join('\n\n'),x:'仿真是强大的预测工具，但实体实验不可替代；意外现象仍可带来突破。算法定向探索与偶然发现相辅相成。\n点击四个节点与“✦”查看详情。'}];
+
+let idx=0,cur=null,rx=.3,ry=-.4,dist=10.5,T=0;
+const pop=$('pop');
+function go(i){idx=i;if(cur){H.remove(cur);cur.traverse(o=>{if(o.geometry)o.geometry.dispose()})}
+ cur=SC[i].b();H.add(cur);rx=.3;ry=-.4;dist=i==5?12:10.5;pop.style.display='none';
+ $('ti').textContent=(i+1)+'. '+SC[i].n;$('tx').innerHTML=SC[i].x.replace(/\n/g,'<br>');$('fm').textContent=SC[i].f;
+ $('pg').textContent=(i+1)+' / '+SC.length;$('pv').disabled=i==0;$('nx').disabled=i==SC.length-1}
+$('pv').onclick=()=>idx>0&&go(idx-1);$('nx').onclick=()=>idx<SC.length-1&&go(idx+1);
+
+// 交互
+const P=new Map(),rc=new THREE.Raycaster(),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));let pd=0,mv=0,t0=0;
+const pdist=()=>{const a=[...P.values()];return Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)||1};
+C.addEventListener('pointerdown',e=>{C.setPointerCapture(e.pointerId);P.set(e.pointerId,{x:e.clientX,y:e.clientY});if(P.size==1){mv=0;t0=Date.now()}else if(P.size==2){pd=pdist();mv=99}});
+C.addEventListener('pointermove',e=>{const p=P.get(e.pointerId);if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
+ if(P.size==1){mv+=Math.abs(dx)+Math.abs(dy);ry+=dx*.009;rx=clamp(rx+dy*.009,-1.4,1.4)}else if(P.size==2){const d=pdist();dist=clamp(dist*pd/d,5,17);pd=d}});
+const up=e=>{if(P.size==1&&mv<10&&Date.now()-t0<450)pick(e);P.delete(e.pointerId)};
+C.addEventListener('pointerup',up);C.addEventListener('pointercancel',e=>P.delete(e.pointerId));
+function pick(e){const r=C.getBoundingClientRect();rc.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1),cam);
+ const hit=rc.intersectObjects(H.children,true);let info=null;
+ for(const h of hit){let o=h.object;while(o&&!info){info=o.userData.info;o=o.parent}if(info)break}
+ if(info){pop.innerHTML='<b>'+info.t+'</b>'+info.p.map(s=>'<div>▸ '+s+'</div>').join('')+'<small>再次点击空白处关闭</small>';pop.style.display='block'}else pop.style.display='none'}
+
+const ro=new ResizeObserver(()=>{const s=$('stage'),w=s.clientWidth,h=s.clientHeight;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()});ro.observe($('stage'));
+let last=performance.now();
+function loop(now){requestAnimationFrame(loop);T+=Math.min(.05,(now-last)/1000);last=now;
+ if(cur&&cur.userData.tick)cur.userData.tick(T);H.rotation.set(rx,ry,0);cam.position.set(0,0,dist);R.render(S,cam)}
+go(0);requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
