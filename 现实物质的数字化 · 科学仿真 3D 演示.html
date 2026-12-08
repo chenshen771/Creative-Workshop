@@ -1,0 +1,301 @@
+<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>现实物质的数字化 · 科学仿真 3D 演示</title>
+<style>
+:root{--bg:#04070d;--fg:#cfe8ff;--ac:#18e0ff;--pn:rgba(6,14,26,.9);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:13px/1.6 ui-monospace,Menlo,"PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden}
+canvas{position:fixed;left:0;top:0;width:100%;height:100%;touch-action:none;display:block}
+#tabs{position:fixed;top:env(safe-area-inset-top,0px);left:0;right:0;display:flex;gap:6px;padding:8px;overflow-x:auto;background:linear-gradient(#04070d,transparent);z-index:5}
+#tabs button{flex:none;background:rgba(10,30,45,.8);color:var(--fg);border:1px solid #14506a;border-radius:4px;padding:6px 10px;font:inherit;cursor:pointer}
+#tabs button.on{background:var(--ac);color:#021018;border-color:var(--ac);font-weight:700}
+#info{position:fixed;left:0;right:0;bottom:env(safe-area-inset-bottom,0px);max-height:38vh;overflow-y:auto;background:var(--pn);border-top:1px solid #14506a;padding:10px 14px;z-index:5;backdrop-filter:blur(6px)}
+#info h2{margin:0 0 4px;font-size:15px;color:var(--ac)}#info p{margin:3px 0}#info b{color:#ffd34d}#info ol{margin:4px 0;padding-left:18px}#info li{opacity:.5;transition:.3s}#info li.on{opacity:1;color:#7fffd4}
+#hint{opacity:.6;font-size:11px}
+.fm{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}.fm label{display:flex;justify-content:space-between;align-items:center;gap:4px}.fm input,.fm select{width:62px;background:#0a1e2d;color:#cfe8ff;border:1px solid #14506a;border-radius:3px;padding:3px;font:inherit}.bt{background:#0e3a50;color:#cfe8ff;border:1px solid var(--ac);border-radius:4px;padding:6px 8px;font:inherit;margin:2px 4px 2px 0}#sres{font-size:12px;color:#bfe}
+#tip{position:fixed;display:none;pointer-events:none;background:rgba(0,20,30,.95);border:1px solid var(--ac);padding:4px 8px;border-radius:4px;z-index:9;max-width:70vw;font-size:12px}
+#lg{position:fixed;right:10px;top:54px;font-size:11px;display:none;z-index:4;text-align:right}
+#lg i{display:block;width:90px;height:8px;margin-top:3px;background:linear-gradient(90deg,#00f,#0ff,#0f0,#ff0,#f00)}
+</style></head><body>
+<canvas id="c"></canvas><div id="tabs"></div><div id="lg">应力 / 温度<i></i>低 → 高</div><div id="tip"></div><div id="info"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const T=THREE,cv=document.getElementById('c'),R=new T.WebGLRenderer({canvas:cv,antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));
+const S=new T.Scene();S.background=new T.Color(0x04070d);S.fog=new T.FogExp2(0x04070d,.018);
+const cam=new T.PerspectiveCamera(50,1,.1,200);
+S.add(new T.AmbientLight(0x7090b0,.8));const dl=new T.DirectionalLight(0xffffff,1);dl.position.set(5,8,6);S.add(dl);
+const grid=new T.GridHelper(30,30,0x0b4a5c,0x0a1f2b);grid.position.y=-4.2;S.add(grid);
+const V=(a)=>new T.Vector3(a[0],a[1],a[2]);
+function lab(lines,col,hs,w,fs){w=w||256;fs=fs||40;if(!Array.isArray(lines))lines=[lines];const c=document.createElement('canvas');c.width=w;c.height=64*lines.length;const x=c.getContext('2d');x.font='bold '+fs+'px sans-serif';x.fillStyle=col||'#fff';x.textAlign='center';x.textBaseline='middle';lines.forEach((l,i)=>x.fillText(l,w/2,32+64*i));const s=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c),transparent:true,depthTest:false}));s.scale.set(hs*w/64,hs*lines.length,1);s.renderOrder=9;return s}
+function mk(){const g=new T.Group();g.visible=false;S.add(g);return{g,pk:[],up:[]}}
+function ball(sc,r,col,p,tip,par){const m=new T.Mesh(new T.SphereGeometry(r,20,14),new T.MeshStandardMaterial({color:col,roughness:.35,metalness:.25}));m.position.set(p[0],p[1],p[2]);m.userData.tip=tip;(par||sc.g).add(m);sc.pk.push(m);return m}
+function bond(g,a,b,r,col){const A=V(a),B=V(b),d=B.clone().sub(A),len=d.length(),m=new T.Mesh(new T.CylinderGeometry(r||.06,r||.06,len,8),new T.MeshStandardMaterial({color:col||0x88aacc}));m.position.copy(A).add(B).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());g.add(m);return m}
+const heats=[];
+function heat(expr,world,al){const m=new T.ShaderMaterial({uniforms:{t:{value:0}},side:T.DoubleSide,transparent:!!al,depthWrite:!al,
+vertexShader:`varying vec3 vP;varying vec3 vN;void main(){vP=${world?'(modelMatrix*vec4(position,1.)).xyz':'position'};vN=normalMatrix*normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+fragmentShader:`uniform float t;varying vec3 vP;varying vec3 vN;vec3 cm(float x){x=clamp(x,0.,1.);return clamp(vec3(1.5-abs(4.*x-3.),1.5-abs(4.*x-2.),1.5-abs(4.*x-1.)),0.,1.);}float f(vec3 p){${expr}}void main(){float l=.5+.5*abs(normalize(vN).z);gl_FragColor=vec4(cm(f(vP))*l,${(al||1).toFixed(2)});}`});heats.push(m);return m}
+const gauss=(s)=>(Math.random()+Math.random()+Math.random()-1.5)*s;
+
+/* ---------- 场景1 晶体 ---------- */
+const s1=mk();{const a=3.9,cfg={Ca:[.55,0x4cd964],Ti:[.45,0xaab4d8],O:[.38,0xff4d4d]},ps=[];
+function A(el,f){const p=f.map(v=>(v-.5)*a),m=ball(s1,cfg[el][0],cfg[el][1],p,`${el}  x=${(f[0]*a).toFixed(2)}  y=${(f[1]*a).toFixed(2)}  z=${(f[2]*a).toFixed(2)} Å`);const l=lab(el,'#fff',.5);l.position.set(p[0],p[1],p[2]);s1.g.add(l);ps.push([p,el=='O'?.5:el=='Ti'?.6:.8])}
+for(let i=0;i<2;i++)for(let j=0;j<2;j++)for(let k=0;k<2;k++)A('Ca',[i,j,k]);
+A('Ti',[.5,.5,.5]);[[.5,.5,0],[.5,.5,1],[.5,0,.5],[.5,1,.5],[0,.5,.5],[1,.5,.5]].forEach(f=>{A('O',f);bond(s1.g,[0,0,0],f.map(v=>(v-.5)*a),.05,0xcccccc)});
+s1.g.add(new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(a,a,a)),new T.LineBasicMaterial({color:0x18e0ff})));
+const N=2200,pos=new Float32Array(N*3);for(let i=0;i<N;i++){const q=ps[i%ps.length];for(let k=0;k<3;k++)pos[i*3+k]=q[0][k]+gauss(q[1])}
+const gm=new T.BufferGeometry();gm.setAttribute('position',new T.BufferAttribute(pos,3));
+const cl=new T.Points(gm,new T.PointsMaterial({color:0x44aaff,size:.05,transparent:true,opacity:.5,blending:T.AdditiveBlending,depthWrite:false}));s1.g.add(cl);
+s1.g.add(new T.AxesHelper(3.4).translateX(-a/2).translateY(-a/2).translateZ(-a/2));
+s1.up.push(t=>{cl.material.size=.045+.015*Math.sin(t*2)})}
+
+/* ---------- 场景2 药物 ---------- */
+const s2=mk();{const P=[],bb=[];
+for(let h=0;h<6;h++){const b=h*Math.PI/3,cx=3.4*Math.cos(b),cz=3.4*Math.sin(b);let pv=null;
+for(let i=0;i<22;i++){const a=i*1.75+h,p=[cx+.6*Math.cos(a),(i-11)*.26,cz+.6*Math.sin(a)],q=i%7==0?.4:i%7==3?-.4:0;
+P.push(ball(s2,.17,q>0?0x4d7cff:q<0?0xff5a5a:0x7e8794,p,`残基 H${h}-${i} | 部分电荷 ${q>0?'+':''}${q} e | (${p.map(v=>v.toFixed(1)).join(', ')}) Å`));
+if(pv)bb.push(V(pv),V(p));pv=p}}
+s2.g.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(bb),new T.LineBasicMaterial({color:0x5a7a9a})));
+const lg=new T.Group();s2.g.add(lg);
+const ring=[...Array(6)].map((_,k)=>[.9*Math.cos(k*Math.PI/3),0,.9*Math.sin(k*Math.PI/3)]);
+const at=[...ring.map(p=>['C',p]),['O',[1.95,0,0]],['N',[-1.95,0,0]],['C',[-.75,0,1.3]],['O',[-.4,.9,1.9]],['O',[-1.5,-.6,1.8]]];
+const cc={C:0x9aa0a6,N:0x4d7cff,O:0xff4d4d},LA=at.map((x,i)=>ball(s2,x[0]=='C'?.26:.3,cc[x[0]],x[1],`配体原子 ${x[0]}${i+1} | 部分电荷 ${(x[0]=='C'?-.08:x[0]=='N'?-.8:-.6)} e`,lg));
+[[0,1],[1,2],[2,3],[3,4],[4,5],[5,0],[0,6],[3,7],[2,8],[8,9],[8,10]].forEach(b=>bond(lg,at[b[0]][1],at[b[1]][1],.07,0xdddddd));
+const ls=[];[6,7,9,10].forEach(i=>{let best=null,bd=1e9;const p=V(at[i][1]);P.forEach(m=>{const d=m.position.distanceTo(p);if(d<bd){bd=d;best=m}});
+const g=new T.BufferGeometry().setFromPoints([p,p]),l=new T.Line(g,new T.LineDashedMaterial({color:0xffe14d,dashSize:.12,gapSize:.08}));s2.g.add(l);ls.push([l,LA[i],best])});
+const l1=lab('药物小分子','#7fffd4',.5,320);l1.position.set(0,1.9,0);s2.g.add(l1);const l2=lab('蛋白靶点口袋','#9fb4ff',.5,320);l2.position.set(0,-3.7,0);s2.g.add(l2);
+const l3=lab('氢键 · ΔG≈ −9 kcal/mol (示意)','#ffe14d',.4,640,34);l3.position.set(0,3.3,0);s2.g.add(l3);
+const w=new T.Vector3();
+s2.up.push(t=>{lg.rotation.y=t*.5;lg.position.y=Math.sin(t*1.3)*.15;lg.updateMatrixWorld(true);ls.forEach(o=>{const a=o[1].getWorldPosition(w).clone(),pa=o[0].geometry.attributes.position;pa.setXYZ(0,a.x,a.y,a.z);pa.setXYZ(1,o[2].position.x,o[2].position.y,o[2].position.z);pa.needsUpdate=true;o[0].computeLineDistances();o[0].material.opacity=1})})}
+
+/* ---------- 场景3 生物力学 ---------- */
+const s3=mk();{const hm=heat('return .12+.6*exp(-pow((p.y-1.6)/1.0,2.))*(.75+.25*sin(t*2.))+.06*sin(p.y*3.-t*2.)+.1*(.5+.5*sin(p.x*5.));',true);
+const pr=[[0,-3.3],[.45,-3.2],[.85,-2.7],[.6,-1.8],[.42,-.6],[.4,.6],[.48,1.5],[.7,2.2],[.6,2.7],[0,2.85]].map(a=>new T.Vector2(a[0],a[1]));
+const sh=new T.LatheGeometry(pr,24);s3.g.add(new T.Mesh(sh,hm));
+const wf=new T.Mesh(sh,new T.MeshBasicMaterial({color:0x000000,wireframe:true,transparent:true,opacity:.35}));wf.scale.setScalar(1.004);s3.g.add(wf);
+const hd=new T.SphereGeometry(.62,24,16);hd.translate(-1.1,2.9,0);s3.g.add(new T.Mesh(hd,hm));
+const nk=bond(s3.g,[0,2.2,0],[-1.1,2.9,0],.3);nk.material=hm;
+[-.5,.5].forEach(x=>{const c=new T.SphereGeometry(.55,20,14);c.translate(x,-3.1,0);s3.g.add(new T.Mesh(c,hm))});
+const st=new T.Mesh(new T.CylinderGeometry(.17,.17,3.2,16),new T.MeshStandardMaterial({color:0x66ddff,metalness:.9,roughness:.2,transparent:true,opacity:.7,depthWrite:false}));st.position.set(0,.9,0);st.userData.tip='假体柄（钛合金 E≈110 GPa）— 与骨弹性模量差异引起应力遮挡';s3.g.add(st);s3.pk.push(st);
+const hs=new T.Mesh(new T.SphereGeometry(.3,16,12),st.material);hs.position.set(-1.1,2.9,0);hs.userData.tip=st.userData.tip;s3.g.add(hs);s3.pk.push(hs);
+[-1.6,0,1.6].forEach(y=>{const r=new T.Mesh(new T.RingGeometry(.9,.97,48),new T.MeshBasicMaterial({color:0x18e0ff,side:T.DoubleSide,transparent:true,opacity:.6}));r.rotation.x=Math.PI/2;r.position.y=y;r.userData.tip=`CT 切片 y=${y.toFixed(1)} cm → 体素点阵`;s3.g.add(r);s3.pk.push(r)});
+const ar=new T.ArrowHelper(new T.Vector3(0,-1,0),new T.Vector3(-1.1,4.6,0),1.5,0xffe14d,.4,.25);s3.g.add(ar);
+const l=lab('载荷 F','#ffe14d',.5);l.position.set(-1.1,5.1,0);s3.g.add(l);
+const l2=lab('股骨 + 假体 · 有限元应力','#7fffd4',.45,512);l2.position.set(1.8,-1,0);s3.g.add(l2);
+s3.up.push(t=>{ar.scale.setScalar(1+.12*Math.sin(t*2))})}
+
+/* ---------- 场景4 精密机械 ---------- */
+const s4=mk();{function gg(Rr,n,th){const sh=new T.Shape(),ri=Rr*.82,da=Math.PI*2/n,pt=(r,a)=>[r*Math.cos(a),r*Math.sin(a)];let f=1;
+for(let i=0;i<n;i++){const a=i*da;[[ri,-.45],[Rr,-.22],[Rr,.22],[ri,.45]].forEach(q=>{const p=pt(q[0],a+q[1]*da);f?(sh.moveTo(p[0],p[1]),f=0):sh.lineTo(p[0],p[1])})}
+const h=new T.Path();h.absarc(0,0,Rr*.22,0,Math.PI*2,true);sh.holes.push(h);const g=new T.ExtrudeGeometry(sh,{depth:th,bevelEnabled:false});g.translate(0,0,-th/2);return g}
+function gm(Rr,n){const q=x=>x.toFixed(2);return heat(`float r=length(p.xy);float a=atan(p.y,p.x);float rt=smoothstep(${q(Rr*.78)},${q(Rr*.88)},r)*(1.-smoothstep(${q(Rr*.93)},${q(Rr)},r));return .2+.6*rt*(.5+.5*sin(a*${n}.+t*3.))+.2*(1.-r/${q(Rr)})*(.5+.5*sin(t));`)}
+const asm=new T.Group();s4.g.add(asm);
+const g1=new T.Mesh(gg(1.6,16,.6),gm(1.6,16)),g2=new T.Mesh(gg(1,10,.6),gm(1,10));g1.position.set(-1.5,.7,0);g2.position.set(.85,.7,0);
+g1.userData.tip='减速器大齿轮：齿根弯曲应力最高';g2.userData.tip='减速器小齿轮：高转速 → 磨损与疲劳';asm.add(g1,g2);s4.pk.push(g1,g2);
+const mm=heat('return .3+.5*exp(-pow(p.x/1.1,2.))*(.8+.2*sin(t*2.))+.15*sin(p.x*5.-t*4.);',true);
+const mg=new T.CylinderGeometry(.75,.75,3.2,32);mg.rotateZ(Math.PI/2);const mo=new T.Mesh(mg,mm);mo.position.set(0,-2.4,0);mo.userData.tip='高速电机：绕组铜损 → 中部温度最高';asm.add(mo);s4.pk.push(mo);
+for(let i=0;i<9;i++){const f=new T.CylinderGeometry(.9,.9,.05,32);f.rotateZ(Math.PI/2);const m=new T.Mesh(f,mm);m.position.set(-1.4+i*.35,-2.4,0);asm.add(m)}
+const sf=bond(asm,[-.2,-1.6,0],[.1,.1,0],.12,0x9aa8b8);
+const N=260,pa=new Float32Array(N*3),off=[...Array(N)].map(()=>[Math.random()*5.4,Math.random()*6.28,1.05+Math.random()*.4]);
+const pg=new T.BufferGeometry();pg.setAttribute('position',new T.BufferAttribute(pa,3));const fl=new T.Points(pg,new T.PointsMaterial({color:0x66ccff,size:.06,blending:T.AdditiveBlending,transparent:true,depthWrite:false}));asm.add(fl);
+const l=lab('减速器 · 齿轮啮合应力','#7fffd4',.42,512,38);l.position.set(0,3.1,0);s4.g.add(l);const l2=lab('高速电机 · 热–流耦合散热','#ffb26b',.42,576,36);l2.position.set(0,-4,0);s4.g.add(l2);
+s4.up.push(t=>{const r=t*.6;g1.rotation.z=r;g2.rotation.z=Math.PI/10-r*1.6;asm.position.y=Math.sin(t*45)*.012;
+for(let i=0;i<N;i++){const o=off[i],x=-2.8+((t*1.5+o[0])%5.6),a=o[1]+t*1.2;pa[i*3]=x;pa[i*3+1]=-2.4+o[2]*Math.sin(a);pa[i*3+2]=o[2]*Math.cos(a)}pg.attributes.position.needsUpdate=true})}
+
+/* ---------- 场景5 托卡马克 ---------- */
+const s5=mk(),W5={};{const Rm=3,P=(f,th,r)=>[(Rm+r*Math.cos(th))*Math.cos(f),r*Math.sin(th),(Rm+r*Math.cos(th))*Math.sin(f)];
+const vg=new T.TorusGeometry(Rm,1.15,20,64);vg.rotateX(Math.PI/2);s5.g.add(new T.Mesh(vg,new T.MeshBasicMaterial({color:0x18e0ff,wireframe:true,transparent:true,opacity:.2})));
+const pgl=new T.TorusGeometry(Rm,.72,20,64);pgl.rotateX(Math.PI/2);const pm=new T.Mesh(pgl,new T.MeshBasicMaterial({color:0xff7a2a,transparent:true,opacity:.1,blending:T.AdditiveBlending,depthWrite:false}));pm.userData.tip='等离子体：T≈1.5×10⁸ K，n≈10²⁰ m⁻³（示意）';s5.g.add(pm);s5.pk.push(pm);
+const N=5000,pp=new Float32Array(N*3),pc=new Float32Array(N*3),c=new T.Color();
+for(let i=0;i<N;i++){const r=Math.abs(gauss(.45)),p=P(Math.random()*6.283,Math.random()*6.283,r);pp.set(p,i*3);c.setHSL(.05+.1*(1-r/.9),1,.5+.4*(1-r/.9));pc.set([c.r,c.g,c.b],i*3)}
+const pgm=new T.BufferGeometry();pgm.setAttribute('position',new T.BufferAttribute(pp,3));pgm.setAttribute('color',new T.BufferAttribute(pc,3));
+const cloud=new T.Points(pgm,new T.PointsMaterial({size:.04,vertexColors:true,blending:T.AdditiveBlending,transparent:true,depthWrite:false}));s5.g.add(cloud);
+const NL=9,fp=[],L5=[];let q=3;function lines5(){L5.forEach(o=>{const pts=[];for(let i=0;i<=240;i++){const f=i/240*6.283;pts.push(V(P(f,q*f+o[1],.8)))}o[0].geometry.setFromPoints(pts)})}
+for(let l=0;l<NL;l++){const off=l*6.283/NL,ln=new T.Line(new T.BufferGeometry(),new T.LineBasicMaterial({color:0x44ddff,transparent:true,opacity:.7,blending:T.AdditiveBlending}));L5.push([ln,off]);s5.g.add(ln);fp.push(off)}lines5();
+const M=NL*14,mp=new Float32Array(M*3),mg=new T.BufferGeometry();mg.setAttribute('position',new T.BufferAttribute(mp,3));
+s5.g.add(new T.Points(mg,new T.PointsMaterial({color:0xffffff,size:.11,blending:T.AdditiveBlending,transparent:true,depthWrite:false})));
+const cm=new T.MeshStandardMaterial({color:0xd9a441,metalness:.8,roughness:.3,emissive:0x331a00});
+for(let i=0;i<16;i++){const f=i/16*6.283,m=new T.Mesh(new T.TorusGeometry(1.5,.07,8,40),cm);m.position.set(Rm*Math.cos(f),0,Rm*Math.sin(f));m.rotation.y=-f;m.userData.tip='超导环向场线圈（示意）：轴上 B≈5 T';s5.g.add(m);s5.pk.push(m)}
+const so=new T.Mesh(new T.CylinderGeometry(.35,.35,3.4,24),new T.MeshStandardMaterial({color:0xb06b2f,metalness:.7,roughness:.4}));so.userData.tip='中心螺线管：驱动等离子体电流';s5.g.add(so);s5.pk.push(so);
+[['真空室',[Rm+1.4,1.3,0],'#7fe'],['超导磁体',[-Rm,2,0],'#ffd34d'],['等离子体',[0,.2,Rm+.1],'#ff9a5a'],['磁力线',[Rm,-1.5,1.3],'#aef']].forEach(a=>{const l=lab(a[0],a[2],.45,320);l.position.set(...a[1]);s5.g.add(l)});
+s5.up.push(t=>{cloud.rotation.y=t*.35;for(let l=0;l<NL;l++)for(let k=0;k<14;k++){const f=((t*.12+k/14)%1)*6.283,p=P(f,q*f+fp[l],.8);mp.set(p,(l*14+k)*3)}mg.attributes.position.needsUpdate=true;pm.material.opacity=.09+.03*Math.sin(t*3);W5.setQ=v=>{if(v!=q){q=v;lines5()}};const w=W5.wob||0;cloud.position.set(w*Math.sin(t*13),0,w*Math.cos(t*11));cloud.scale.y=W5.ky||1;pm.scale.y=W5.ky||1;pm.material.color.setHex(W5.col||0xff7a2a);if(w)pm.material.opacity=.14+.1*Math.sin(t*20)})}
+
+/* ---------- 场景6 原理总览 + 交互仿真 ---------- */
+const $=id=>document.getElementById(id);
+const s6=mk(),S6={n:6,run:false,sol:null,cut:false,it:0,p:null};let im6,ln6,cs6=[];const d6=new T.Object3D(),c6=new T.Color();
+function jet(x){x=Math.min(1,Math.max(0,x));const f=v=>Math.min(1,Math.max(0,1.5-Math.abs(v)));c6.setRGB(f(4*x-3),f(4*x-2),f(4*x-1))}
+function setCut(){const n=S6.n;for(let i=0;i<cs6.length;i++){d6.position.copy(cs6[i]);d6.scale.setScalar(S6.cut&&Math.floor(i/(n*n))>=n/2?1e-4:1);d6.updateMatrix();im6.setMatrixAt(i,d6.matrix)}im6.instanceMatrix.needsUpdate=true}
+function build6(n){if(im6){s6.g.remove(im6,ln6);ln6.geometry.dispose();im6.geometry.dispose()}
+S6.n=n;S6.sol=null;S6.run=false;const s=4/n,seg=[];
+for(let a=0;a<=n;a++)for(let b=0;b<=n;b++){const u=a*s-2,v=b*s-2;seg.push(-2,u,v,2,u,v,u,-2,v,u,2,v,u,v,-2,u,v,2)}
+const lg=new T.BufferGeometry();lg.setAttribute('position',new T.Float32BufferAttribute(seg,3));
+ln6=new T.LineSegments(lg,new T.LineBasicMaterial({color:0x18a0c0,transparent:true,opacity:n>8?.3:.55}));
+im6=new T.InstancedMesh(new T.BoxGeometry(s*.8,s*.8,s*.8),new T.MeshBasicMaterial({transparent:true,opacity:.65}),n*n*n);
+cs6=[];for(let x=0;x<n;x++)for(let y=0;y<n;y++)for(let z=0;z<n;z++)cs6.push(new T.Vector3((x+.5)*s-2,(y+.5)*s-2,(z+.5)*s-2));
+im6.setColorAt(0,c6);s6.g.add(ln6,im6);setCut()}
+/* 三维稳态热传导：有限体积 + SOR 迭代 */
+function mkSolver(k,P,L,h,fr,n){const dx=L/n,g=k*dx,hc=h*dx*dx,T=new Float32Array(n*n*n).fill(25),Q=new Float32Array(n*n*n),w=Math.max(1,Math.round(n*fr)),a=Math.floor((n-w)/2);
+for(let x=a;x<a+w;x++)for(let z=a;z<a+w;z++)Q[x*n*n+z]=P/(w*w);
+return{T,n,sweep(){let m=0;for(let x=0;x<n;x++)for(let y=0;y<n;y++)for(let z=0;z<n;z++){const i=(x*n+y)*n+z;let s=0,c=0;
+if(x>0){s+=T[i-n*n];c++}if(x<n-1){s+=T[i+n*n];c++}if(y>0){s+=T[i-n];c++}if(y<n-1){s+=T[i+n];c++}if(z>0){s+=T[i-1];c++}if(z<n-1){s+=T[i+1];c++}
+let num=g*s+Q[i],den=g*c;if(y==n-1){num+=hc*25;den+=hc}
+const d=(num/den-T[i])*1.7;T[i]+=d;if(Math.abs(d)>m)m=Math.abs(d)}return m}}}
+const MT=[['铜',400],['铝',237],['钢',50],['氧化铝陶瓷',30],['假想新材料X',600]];
+function prm(){return{k:+$('s_k').value||1,P:+$('s_p').value||1,L:(+$('s_l').value||1)/100,h:+$('s_h').value||1,fr:Math.min(1,Math.max(.1,(+$('s_f').value||30)/100)),lim:+$('s_t').value||100,n:+$('s_n').value}}
+function say(i,h){const e=$('so'+i);if(e){e.innerHTML=h;e.className='on'}}
+function solve6(p,n){const s=mkSolver(p.k,p.P,p.L,p.h,p.fr,n);let it=0,r=1;while(r>1e-3&&it<3000){r=s.sweep();it++}return s}
+function stats(s,p){const T=s.T,n=s.n,hc=p.h*(p.L/n)**2;let mx=-1e9,mn=1e9,out=0;for(let i=0;i<T.length;i++){mx=Math.max(mx,T[i]);mn=Math.min(mn,T[i])}
+for(let x=0;x<n;x++)for(let z=0;z<n;z++)out+=hc*(T[(x*n+n-1)*n+z]-25);return{mx,mn,err:Math.abs(out-p.P)/p.P*100}}
+function run6(){const p=prm();build6(p.n);S6.p=p;S6.sol=mkSolver(p.k,p.P,p.L,p.h,p.fr,p.n);S6.it=0;S6.run=true;
+say(1,`实物采集：边长 ${(p.L*100).toFixed(1)} cm 立方散热块，底面发热、上表面对流散热`);
+say(2,`三维坐标数字化：切成 ${p.n}³=${p.n**3} 个单元，单元边长 ${(p.L/p.n*1000).toFixed(2)} mm`);
+say(3,`物理参数赋值：k=${p.k} W/m·K，h=${p.h} W/m²K，${p.P} W 热源集中在底面中心 ${Math.round(p.fr*100)}%`);
+say(4,`代入数学模型运算：∇·(k∇T)+q=0，迭代 <b id="s_it">0</b> 次…`);$('so5').className='';$('so5').textContent='得到预测结果：计算中…'}
+function fin(){const p=S6.p,st=stats(S6.sol,p),ok=st.mx<=p.lim;$('s_it')&&($('s_it').textContent=S6.it+'（已收敛）');
+say(5,`预测结果：最高温 <b>${st.mx.toFixed(1)} °C</b>，最低 ${st.mn.toFixed(1)} °C，热阻 ${((st.mx-25)/p.P).toFixed(2)} K/W；能量守恒校验误差 ${st.err.toFixed(2)}%。限温 ${p.lim} °C → <b style="color:${ok?'#7fffd4':'#ff6a6a'}">${ok?'通过':'过热，需换材料或改设计'}</b>`)}
+function scr6(){const p=prm(),rs=MT.map(m=>{const q={...p,k:m[1]};return[m[0],m[1],stats(solve6(q,6),q).mx]}),n=rs.length,X=rs.map(r=>1/r[1]),Y=rs.map(r=>r[2]),sx=X.reduce((a,b)=>a+b),sy=Y.reduce((a,b)=>a+b),sxy=X.reduce((a,v,i)=>a+v*Y[i],0),sxx=X.reduce((a,v)=>a+v*v,0),b=(n*sxy-sx*sy)/(n*sxx-sx*sx),a=(sy-b*sx)/n,pr=a+b/p.k,tr=stats(solve6(p,6),p).mx;
+$('sres').innerHTML=`<b>虚拟筛选（${n} 种候选各仿真一次，粗网格）</b><br>`+rs.sort((u,v)=>u[2]-v[2]).map(r=>`${r[2]<=p.lim?'✅':'❌'} ${r[0]}（k=${r[1]}）→ ${r[2].toFixed(1)} °C`).join('<br>')+`<br><b>AI 代理模型</b>：用这些结果拟合 T≈${a.toFixed(1)}+${b.toFixed(0)}/k，无需再仿真即可预测 k=${p.k} 的材料 ≈ ${pr.toFixed(1)} °C（粗网格真值 ${tr.toFixed(1)} °C，偏差 ${Math.abs(pr-tr).toFixed(1)} °C）。入选的少数候选，仍须做实物样品验证。`}
+function ui6(){S6.cut=false;build6(+$('s_n').value);const sel=$('s_m');sel.innerHTML=MT.map(m=>`<option value="${m[1]}">${m[0]}</option>`).join('');sel.onchange=()=>$('s_k').value=sel.value;
+$('s_r').onclick=run6;$('s_s').onclick=scr6;$('s_n').onchange=()=>build6(+$('s_n').value);
+$('s_z').onclick=()=>{build6(+$('s_n').value);[1,2,3,4,5].forEach(i=>$('so'+i).className='')};$('s_c').onchange=e=>{S6.cut=e.target.checked;setCut()}}
+const lbH=lab('▲ 对流散热 h','#7ff',.34,360,34),lbP=lab('▼ 热源 P','#f96',.34,300,34);lbH.position.set(0,2.55,0);lbP.position.set(0,-2.55,0);s6.g.add(lbH,lbP);
+const F=[['DFT 密度泛函','[−½∇²+V(r)]ψ=εψ','#7ff'],['分子动力学','m·d²r/dt² = −∇U(r)','#9f9'],['有限元','[K]{u} = {F}','#fd5'],['磁流体力学','ρDv/Dt=−∇p+J×B ; ∂B/∂t=∇×(v×B)','#f9a']],fs=[];
+F.forEach((f,k)=>{const l=lab([f[0],f[1]],f[2],.4,640,34);fs.push([l,k]);s6.g.add(l)});
+build6(6);
+s6.up.push(t=>{const n=S6.n,N=n*n*n;lbH.visible=lbP.visible=!!S6.sol;
+if(S6.run){for(let k=0;k<10&&S6.run;k++){const r=S6.sol.sweep();S6.it++;if(r<1e-3||S6.it>=3000){S6.run=false;fin()}}const e=$('s_it');if(e&&S6.run)e.textContent=S6.it}
+if(S6.sol){const T=S6.sol.T;let mx=25.001;for(let j=0;j<N;j++)if(T[j]>mx)mx=T[j];for(let j=0;j<N;j++){jet((T[j]-25)/(mx-25));im6.setColorAt(j,c6)}}
+else for(let j=0;j<N;j++){const w=Math.sin(cs6[j].length()*2-t*2.5);c6.setHSL(.5+.15*w,1,.35+.2*w);im6.setColorAt(j,c6)}
+im6.instanceColor.needsUpdate=true;
+fs.forEach(o=>{const a=o[1]*1.5708+.8+t*.1;o[0].position.set(3.3*Math.cos(a),(o[1]%2?-1:1)*2.4+.2*Math.sin(t+o[1]),3.3*Math.sin(a))})})
+
+/* ---------- 场景7 基因·DNA ---------- */
+const s7=mk(),h7=new T.Group();s7.g.add(h7);let cur7='';
+const BC={A:0xff5a5a,T:0x4d7cff,G:0x4cd964,C:0xffd34d},CP={A:'T',T:'A',G:'C',C:'G'},AAS='FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG',TI={T:0,C:1,A:2,G:3},
+N3={F:'Phe',L:'Leu',S:'Ser',Y:'Tyr','*':'终止',C:'Cys',W:'Trp',P:'Pro',H:'His',Q:'Gln',R:'Arg',I:'Ile',M:'Met',T:'Thr',N:'Asn',K:'Lys',V:'Val',A:'Ala',D:'Asp',E:'Glu',G:'Gly'};
+function prot(q){const o=[];for(let i=0;i+3<=q.length;i+=3){const c=q.substr(i,3),a=AAS[16*TI[c[0]]+4*TI[c[1]]+TI[c[2]]];o.push(a);if(a=='*')break}return o}
+function build7(sq,hi){while(h7.children.length)h7.remove(h7.children[0]);s7.pk.length=0;const n=sq.length,R=1.1;let pv=null;
+for(let i=0;i<n;i++){const a=i*.628,y=(i-n/2)*.3,p1=[R*Math.cos(a),y,R*Math.sin(a)],p2=[-p1[0],y,-p1[2]],b=sq[i],c=CP[b],m1=[p1[0]*.45,y,p1[2]*.45],m2=[-m1[0],y,-m1[2]],hb=b=='A'||b=='T'?2:3;
+ball(s7,.16,0x8fa8c8,p1,`链1 磷酸骨架 #${i+1}`,h7);ball(s7,.16,0xc8a88f,p2,`链2 磷酸骨架 #${i+1}`,h7);bond(h7,p1,m1,.06,BC[b]);bond(h7,m2,p2,.06,BC[c]);
+const t=`碱基对 ${b}–${c}（${hb} 个氢键）· 位置 ${i+1} · (${m1.map(v=>v.toFixed(2)).join(', ')}) nm`;
+ball(s7,.2,BC[b],m1,t,h7);ball(s7,.2,BC[c],m2,t,h7);
+[[b,m1],[c,m2]].forEach(o=>{const l=lab(o[0],'#fff',.36);l.position.set(o[1][0],o[1][1],o[1][2]);h7.add(l)});
+if(i==hi){const r=new T.Mesh(new T.SphereGeometry(.62,16,12),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.25}));r.position.set(0,y,0);h7.add(r)}
+if(pv){bond(h7,pv[0],p1,.05,0x8fa8c8);bond(h7,pv[1],p2,.05,0xc8a88f)}pv=[p1,p2]}}
+const FORM7=`<p><b>动手试一试：</b>输入一段 DNA 序列（A/T/G/C，最多 30 个碱基），3D 双螺旋会按你的序列重建，并自动互补配对、转录、翻译成氨基酸。</p><p><input id="q_s" value="ATGGTGCATCTGACTCCTGAGGAGAAG" style="width:100%;box-sizing:border-box;background:#0a1e2d;color:#cfe8ff;border:1px solid #14506a;padding:5px;font:inherit"></p><p><button class="bt" id="q_b">🧬 生成双螺旋</button><button class="bt" id="q_m">⚡ 随机点突变</button></p><p id="q_o" style="font-size:12px;color:#bfe"></p>`;
+function go7(sq,hi,note){sq=sq.toUpperCase().replace(/[^ATGC]/g,'').slice(0,30);if(sq.length<6){$('q_o').textContent='请输入至少 6 个碱基（A/T/G/C）';return}
+$('q_s').value=sq;cur7=sq;build7(sq,hi);const pr=prot(sq);
+$('q_o').innerHTML=`互补链：${[...sq].map(c=>CP[c]).join('')}<br>mRNA：${sq.replace(/T/g,'U')}<br>蛋白（密码子→氨基酸）：${pr.map(a=>N3[a]).join('–')}${note?'<br><b>'+note+'</b>':''}`}
+function mut7(){const sq=cur7||$('q_s').value.toUpperCase().replace(/[^ATGC]/g,'');if(sq.length<6)return go7(sq);const i=Math.floor(Math.random()*sq.length),o=sq[i],nb='ATGC'.replace(o,'')[Math.floor(Math.random()*3)],ns=sq.slice(0,i)+nb+sq.slice(i+1),a=prot(sq),b=prot(ns);
+let j=0;while(j<Math.max(a.length,b.length)&&a[j]==b[j])j++;
+const msg=`第 ${i+1} 位 ${o}→${nb}：`+(j>=Math.max(a.length,b.length)?'同义突变或不在完整密码子内，蛋白不变':b[j]=='*'?'无义突变，蛋白提前终止':`错义突变，第 ${j+1} 个氨基酸 ${N3[a[j]]||'终止'}→${N3[b[j]]}`)+'（镰刀型贫血正是血红蛋白一个 Glu→Val 的点突变）';go7(ns,i,msg)}
+function ui7(){$('q_b').onclick=()=>go7($('q_s').value);$('q_m').onclick=mut7;go7($('q_s').value)}
+s7.up.push(t=>{h7.rotation.y=t*.3});
+
+/* ---------- 场景8 细胞 ---------- */
+const s8=mk(),mit=[];{const g=s8.g,M=(c,o)=>new T.MeshStandardMaterial({color:c,transparent:o<1,opacity:o,roughness:.5,depthWrite:o>=1});
+const A=(geo,mat,p,tip,sc)=>{const m=new T.Mesh(geo,mat);m.position.set(p[0],p[1],p[2]);if(sc)m.scale.set(sc[0],sc[1],sc[2]);m.userData.tip=tip;g.add(m);s8.pk.push(m);return m};
+const mb=A(new T.SphereGeometry(4,48,32),new T.MeshStandardMaterial({color:0x3a8fb7,transparent:true,opacity:.12,side:T.DoubleSide,depthWrite:false}),[0,0,0],'细胞膜：磷脂双分子层，控制物质进出、接收信号（分子动力学常模拟的对象）',[1.1,.9,1]);mb.userData.bg=true;
+A(new T.SphereGeometry(1.2,32,24),M(0x6a4cff,.45),[.5,.3,0],'细胞核：储存 DNA（约 3×10⁹ 碱基对），基因表达的控制中心');
+A(new T.SphereGeometry(.35,16,12),M(0xffaa66,1),[.8,.5,.3],'核仁：合成核糖体 RNA');
+const N=900,cp=new Float32Array(N*3);for(let i=0;i<N;i++){let v;do{v=[gauss(1.2),gauss(1.2),gauss(1.2)]}while(Math.hypot(...v)>1.05);cp.set([.5+v[0],.3+v[1],v[2]],i*3)}
+const cg=new T.BufferGeometry();cg.setAttribute('position',new T.BufferAttribute(cp,3));g.add(new T.Points(cg,new T.PointsMaterial({color:0xd0b0ff,size:.05})));
+for(let i=0;i<6;i++){const m=A(new T.SphereGeometry(.5,20,14),M(0xff8a3d,.92),[0,0,0],'线粒体：氧化磷酸化产生 ATP，细胞的“发电站”',[1.5,.7,.7]);mit.push({m,r:2.4+Math.random()*.9,a:Math.random()*6.28,y:Math.random()*2.4-1.2,v:.08+Math.random()*.12})}
+const er=A(new T.TorusKnotGeometry(1.75,.13,140,8,3,4),M(0x4cd9a0,.85),[0,0,0],'内质网：合成并折叠蛋白质、脂质（蛋白折叠常用 AI 预测）');
+for(let i=0;i<5;i++){const m=A(new T.TorusGeometry(.75-.05*i,.09,8,24),M(0xffd34d,1),[-2.3,-1.4+i*.24,1],'高尔基体：蛋白质加工、分选与运输');m.rotation.x=Math.PI/2}
+const ly=[];for(let i=0;i<5;i++)ly.push(A(new T.SphereGeometry(.22,14,10),M(0xd96bff,1),[Math.cos(i*1.3+2)*3,Math.sin(i*2.1)*1.5,Math.sin(i*1.3+2)*2.6],'溶酶体：含水解酶，分解废物与入侵病原体'));
+const rb=new Float32Array(600*3);for(let i=0;i<600;i++){let v;do{v=[gauss(4),gauss(4),gauss(4)]}while(Math.hypot(...v)<1.9||Math.hypot(...v)>3.7);rb.set(v,i*3)}
+const rg=new T.BufferGeometry();rg.setAttribute('position',new T.BufferAttribute(rb,3));g.add(new T.Points(rg,new T.PointsMaterial({color:0xffffff,size:.06})));
+const LB=[['细胞核',[.5,1.8,0],'#c9b8ff'],['内质网',[-1.9,1.9,0],'#7fffd4'],['高尔基体',[-2.3,-.1,1],'#ffd34d'],['溶酶体',[ly[0].position.x,ly[0].position.y+.5,ly[0].position.z],'#e9a0ff'],['核糖体',[2.6,-2.3,0],'#fff'],['细胞膜',[0,-3.8,0],'#7fe']].map(a=>{const l=lab(a[0],a[2],.4,300);l.position.set(a[1][0],a[1][1],a[1][2]);g.add(l);return l});
+const ml=lab('线粒体','#ffb26b',.4,300);g.add(ml);
+s8.up.push(t=>{mit.forEach((o,i)=>{const a=o.a+t*o.v;o.m.position.set(Math.cos(a)*o.r,o.y+Math.sin(t+i)*.12,Math.sin(a)*o.r);o.m.rotation.y=-a;o.m.rotation.z=.4*i});ml.position.copy(mit[0].m.position);ml.position.y+=.8;er.rotation.y=t*.05})}
+
+/* ---------- 场景9 人体·器官与血流 ---------- */
+const s9=mk();{const g=s9.g,sk=new T.MeshStandardMaterial({color:0x3a8fb7,transparent:true,opacity:.12,depthWrite:false}),
+add=(geo,p,mat,tip,sc)=>{const m=new T.Mesh(geo,mat);m.position.set(p[0],p[1],p[2]);if(sc)m.scale.set(sc[0],sc[1],sc[2]);g.add(m);if(tip){m.userData.tip=tip;s9.pk.push(m)}return m},
+OM=(c)=>new T.MeshStandardMaterial({color:c,roughness:.5}),X=-1.8;
+add(new T.SphereGeometry(.75,24,16),[X,3.1,0],sk);add(new T.CylinderGeometry(.85,.7,3.2,24),[X,.8,0],sk);
+[-1,1].forEach(s=>{add(new T.CylinderGeometry(.2,.17,3,12),[X+s*1.15,.9,0],sk);add(new T.CylinderGeometry(.3,.22,3.4,12),[X+s*.4,-2.2,0],sk)});
+add(new T.SphereGeometry(.5,20,14),[X,3.2,0],OM(0xff9ab0),'大脑：神经电活动与电磁场仿真、脑网络建模',[1,.8,1.1]);
+const ht=add(new T.SphereGeometry(.32,20,14),[X+.15,1.5,.2],OM(0xff3040),'心脏：电生理 + 流固耦合仿真，预测心律失常与泵血效率');
+[-1,1].forEach(s=>add(new T.SphereGeometry(.5,20,14),[X+s*.55,1.65,0],OM(0x6fd0ff),'肺：气流 CFD 与呼吸力学，评估药物气雾沉积',[.7,1.3,.8]));
+add(new T.SphereGeometry(.5,20,14),[X-.4,.55,.1],OM(0x8b4a2b),'肝脏：药物代谢（PBPK 模型）预测药物在体内浓度',[1.3,.7,.8]);
+add(new T.SphereGeometry(.3,16,12),[X+.35,.5,.1],OM(0xffa86a),'胃：消化力学与药物溶出仿真',[1,1.2,.8]);
+[-1,1].forEach(s=>add(new T.SphereGeometry(.2,14,10),[X+s*.45,-.05,-.2],OM(0xc0506a),'肾脏：血液过滤与药物排泄建模',[.7,1.2,.7]));
+const it=add(new T.TorusGeometry(.4,.12,10,24),[X,-.55,.1],OM(0xe8b07a),'肠道：营养吸收与菌群代谢建模');it.rotation.x=Math.PI/2;
+[['大脑',3.3],['肺',2.2],['心脏',1.4],['肝',.55],['肠',-.5]].forEach(a=>{const l=lab(a[0],'#9fe',.36,200);l.position.set(X-1.9,a[1],0);g.add(l)});
+const AX=2.8,rr=y=>.45*(1-.55*Math.exp(-(y/.6)*(y/.6))),pf=[];for(let y=-2.6;y<=2.61;y+=.2)pf.push(new T.Vector2(rr(y),y));
+const wall=new T.Mesh(new T.LatheGeometry(pf,28),heat('float r=length(p.xz-vec2(2.8,0.));return .15+.07*pow(.45/max(r,.15),3.)*(1.+.2*sin(t*5.));',true,.55));wall.position.x=AX;wall.userData.tip='血管壁：颜色=壁面剪切力（示意），狭窄处最高，易损伤内皮、形成斑块';g.add(wall);s9.pk.push(wall);
+const NP=320,pp=new Float32Array(NP*3),st=[...Array(NP)].map(()=>[Math.random()*5.2-2.6,Math.random(),Math.random()*6.28]);
+const pg=new T.BufferGeometry();pg.setAttribute('position',new T.BufferAttribute(pp,3));g.add(new T.Points(pg,new T.PointsMaterial({color:0xff4050,size:.08})));
+const l1=lab(['动脉狭窄','流速↑ 剪切力↑'],'#ffb26b',.34,420,34);l1.position.set(AX,3.3,0);g.add(l1);const l2=lab('血流 CFD','#7fe',.4,300);l2.position.set(AX,-3.2,0);g.add(l2);
+s9.up.push((t,dt)=>{ht.scale.setScalar(1+.14*Math.max(0,Math.sin(t*6)));
+st.forEach((o,i)=>{const r=rr(o[0]);o[0]+=dt*.9*Math.pow(.45/r,2)*(1.1-o[1]*o[1])*.5;if(o[0]>2.6)o[0]=-2.6;const q=Math.sqrt(o[1])*rr(o[0])*.9;pp[i*3]=AX+q*Math.cos(o[2]);pp[i*3+1]=o[0];pp[i*3+2]=q*Math.sin(o[2])});pg.attributes.position.needsUpdate=true})}
+
+/* ---------- 场景5 交互：聚变装置数字化设计 ---------- */
+const FORM5=`<p><b>动手试一试：</b>输入托卡马克设计参数，电脑用磁约束稳定性判据（q95、格林沃尔德密度极限、β极限）、IPB98 能量约束定标和能量平衡，预测等离子体温度、聚变功率与增益 Q（零维简化模型，量级参考 ITER）。3D 中磁力线缠绕圈数随 q 改变，不稳定时等离子体会抖动。</p><div class="fm"><label>大半径 R(m)<input id="f_R" type="number" value="6.2"></label><label>小半径 a(m)<input id="f_a" type="number" value="2"></label><label>环向磁场 B(T)<input id="f_B" type="number" value="5.3"></label><label>电流 Ip(MA)<input id="f_I" type="number" value="15"></label><label>密度 n(10²⁰/m³)<input id="f_n" type="number" value="1"></label><label>外加热 P(MW)<input id="f_P" type="number" value="50"></label><label>拉长比 κ<input id="f_k" type="number" value="1.7"></label></div><p><button class="bt" id="f_r">▶ 运行仿真</button><button class="bt" id="f_s">🔍 参数扫描找最优设计</button></p><ol id="fout"><li id="fo1">实物采集</li><li id="fo2">三维坐标数字化</li><li id="fo3">物理参数赋值</li><li id="fo4">代入数学模型运算</li><li id="fo5">得到预测结果</li></ol><p id="fres" style="font-size:12px;color:#bfe"></p><p><b>重要：</b>简化模型只能给出趋势；真实装置还要靠高精度磁流体程序、实验放电（如 EAST、ITER 前期实验）验证，意外的实验现象常会推翻理论预测。</p>`;
+function prm5(){const g=(i,d)=>+$(i).value||d;return{R:g('f_R',6.2),a:Math.min(g('f_a',2),g('f_R',6.2)*.6),B:g('f_B',5.3),Ip:g('f_I',15),n:g('f_n',1),P:Math.max(1,g('f_P',50)),k:g('f_k',1.7)}}
+function phys(p){const e=p.a/p.R,q95=5*p.a*p.a*p.B/(p.R*p.Ip)*(1+p.k*p.k)/2*(1.17-.65*e)/Math.pow(1-e*e,2),V=2*Math.PI**2*p.R*p.a*p.a*p.k,fG=p.n/(p.Ip/(Math.PI*p.a*p.a)),
+tau=Pl=>.0562*Math.pow(p.Ip,.93)*Math.pow(p.B,.15)*Math.pow(Pl,-.69)*Math.pow(p.n*10,.41)*Math.pow(2.5,.19)*Math.pow(p.R,1.97)*Math.pow(e,.58)*Math.pow(p.k,.78),
+W=T=>3*p.n*1e20*T*1.602e-16*V/1e6,Pf=T=>p.n*p.n*1e40/4*1.1e-24*T*T*2.82e-12*V/1e6,f=T=>{const pa=Pf(T)/5;return W(T)/tau(p.P+pa)-p.P-pa};
+let T=1,it=0,hit=false;for(;T<40;T+=.1,it++)if(f(T)>=0){hit=true;break}
+if(hit){let lo=T-.1,hi=T;for(let i=0;i<30;i++,it++){const m=(lo+hi)/2;f(m)>=0?hi=m:lo=m}T=hi}
+const pf=Pf(T),pa=pf/5,ta=tau(p.P+pa),pr=2*p.n*1e20*T*1.602e-16,beta=2*4e-7*Math.PI*pr/(p.B*p.B),bN=beta*100*p.a*p.B/p.Ip;
+return{q95,V,fG,T,pf,Q:pf/p.P,ta,bN,it,hit,trip:p.n*T*ta/10,lv:[q95>=2.5?0:q95>=2?1:2,fG<=.85?0:fG<=1?1:2,bN<=2.8?0:bN<=3.5?1:2]}}
+function say5(i,h){const e=$('fo'+i);if(e){e.innerHTML=h;e.className='on'}}
+function run5(){const p=prm5(),r=phys(p),IC=['✅','⚠️','❌'],mx=Math.max(...r.lv);
+[1,2,3,4,5].forEach(i=>{$('fo'+i).className=''});
+const res=`预测结果：温度 <b>${r.T.toFixed(1)} keV</b>（约 ${(r.T*11.6).toFixed(0)} 百万 K），聚变功率 <b>${r.pf.toFixed(0)} MW</b>，增益 <b>Q=${r.hit?r.Q.toFixed(1):'>50（趋于点火，模型失效区）'}</b>，约束时间 ${r.ta.toFixed(1)} s，三重积 ${r.trip.toFixed(1)}×10²¹ keV·s/m³（点火门槛约 3）<br>${IC[r.lv[0]]} q95=${r.q95.toFixed(2)}　${IC[r.lv[1]]} 密度/格林沃尔德极限=${r.fG.toFixed(2)}　${IC[r.lv[2]]} βN=${r.bN.toFixed(2)}<br>结论：<b style="color:${mx==2?'#ff6a6a':mx==1?'#ffd34d':'#7fffd4'}">${mx==2?'不稳定，有破裂风险，需调整参数（3D 中等离子体正在抖动）':mx==1?'接近运行边界，裕度不足':r.Q>=10?'满足稳定判据，Q≥10，达到 ITER 级目标':'运行稳定，但增益不足，可提高 B、Ip 或尺寸'}</b>`;
+const st=[`实物采集：装置几何 R=${p.R} m，a=${p.a} m，κ=${p.k}，真空室等离子体体积 ${r.V.toFixed(0)} m³`,`三维坐标数字化：环形空间切成 64×32×128=${64*32*128} 个网格单元（环向×极向×径向，示意）`,`物理参数赋值：B=${p.B} T，Ip=${p.Ip} MA，n=${p.n}×10²⁰ m⁻³，外加热 ${p.P} MW`,`代入数学模型运算：稳定性判据 + 能量守恒 W/τE=P+Pα，求解 ${r.it} 次迭代后收敛`,res];
+st.forEach((h,i)=>setTimeout(()=>say5(i+1,h),i*450));
+if(W5.setQ){W5.setQ(Math.min(7,Math.max(1,Math.round(r.q95))));W5.ky=p.k/1.7;W5.wob=[0,.05,.12][mx];W5.col=new T.Color().setHSL(.08+Math.min(.5,Math.max(0,(r.T-6)/40)),1,.55).getHex()}}
+function opt5(){const p=prm5(),L=[];[.8,.9,1,1.1,1.2].forEach(a=>[.6,.8,1,1.2,1.4].forEach(b=>{const q={...p,B:p.B*a,Ip:p.Ip*b},r=phys(q);L.push({q,r,m:Math.max(...r.lv)})}));
+const ok=L.filter(o=>o.m==0&&o.r.hit),pool=(ok.length?ok:L.filter(o=>o.m<2&&o.r.hit)).sort((u,v)=>v.r.Q-u.r.Q);
+$('fres').innerHTML=`<b>虚拟设计扫描：${L.length} 组 (B, Ip) 组合全部在电脑里“试运行”</b>（实验要建 ${L.length} 台装置/放电几十次）<br>稳定组合 ${ok.length} 组，不稳定 ${L.filter(o=>o.m==2).length} 组。`+(pool.length?`<br>最优：`+pool.slice(0,3).map(o=>`B=${o.q.B.toFixed(1)} T，Ip=${o.q.Ip.toFixed(1)} MA → Q=${o.r.Q.toFixed(1)}，T=${o.r.T.toFixed(1)} keV`).join('<br>')+'<br>已把最优参数填入输入框，点“运行仿真”查看。':'<br>没有可用组合，请放宽尺寸或密度。');
+if(pool.length){$('f_B').value=pool[0].q.B.toFixed(1);$('f_I').value=pool[0].q.Ip.toFixed(1)}}
+function ui5(){$('f_r').onclick=run5;$('f_s').onclick=opt5}
+
+/* ---------- 文案 ---------- */
+const SC=[s1,s2,s3,s4,s5,s6,s7,s8,s9],BR=[11,11,10,11,12,12,13,11,12],
+D=[
+['场景1 · 晶体·新材料仿真（钙钛矿 CaTiO₃ 晶胞）','把晶体转成数字：记录晶胞参数与每个原子的元素种类、xyz 坐标，用<b>密度泛函理论（DFT）</b>求解电子结构（蓝色光点为电子密度示意）。','预测超导、电池、合金等材料的能带与稳定性，先在电脑里筛选候选配方，再用 AI 代理模型从海量组合中挑出最有希望者，减少盲目实验。','悬停或点击原子查看 xyz 坐标'],
+['场景2 · 药物分子仿真','记录蛋白与药物小分子每个原子的坐标与部分电荷，原子之间以化学键相连；黄色虚线为氢键等相互作用。','用分子对接与分子动力学模拟药物与靶点的结合强度，筛选候选药物、预判药效，缩短研发周期；AI 可预先过滤数百万分子。','悬停/点击球体查看残基或原子电荷与坐标'],
+['场景3 · 医疗·生物力学仿真（股骨 + 假体）','CT 扫描得到三维体素点阵（青色环为切片），转为有限元网格，赋予骨密度与材料参数，热力色显示应力分布。','模拟骨骼与植入假体受力，辅助骨科手术方案与假体设计，提前发现应力集中与松动风险。','颜色：蓝=低应力，红=高应力（示意数值）'],
+['场景4 · 工业精密机器研发仿真','测绘零部件三维坐标，录入材料刚度、摩擦、导热参数，在数字样机内模拟高速运转下的振动、磨损、发热与疲劳；青色粒子为冷却流体。','在制造实物前发现设计缺陷，省去大量原型机迭代成本，用于高端机床、航空零部件、机器人等研发。','齿根红区=应力集中；电机中部=发热最高'],
+['场景5 · 托卡马克核聚变仿真','把装置几何尺寸、磁场参数、等离子体温度与密度转化为数字；发光曲线为螺旋磁力线，白点沿磁力线流动。','模拟高温等离子体稳定性与超导磁体磁场分布，预判约束效果，指导聚变堆工程设计，降低昂贵试验次数。','悬停/点击等离子体、线圈、中心螺线管查看说明'],
+['场景6 · 原理总览','连续空间被切成微小计算单元（网格），每个单元套用方程；环绕公式依次为 DFT、分子动力学、有限元、磁流体力学。','完整流程如下：',''],
+['场景7 · 基因·DNA 仿真','基因就是一段碱基序列：把 A、T、G、C 记成字符串，再配上每个原子的三维坐标，就是数字化的 DNA。红 A–蓝 T、绿 G–黄 C 以氢键配对；转录成 mRNA 后，每三个碱基为一个密码子，翻译成氨基酸。','分析测序数据，预测突变对蛋白的影响；AI 预测蛋白折叠，辅助设计 mRNA 疫苗与 CRISPR 基因编辑靶点，缩短研发周期。','悬停/点击碱基查看配对与坐标'],
+['场景8 · 细胞仿真','用荧光/电子显微镜、冷冻电镜断层扫描得到细胞的三维体素，标出各细胞器位置；再把蛋白浓度、反应速率写成参数，用反应网络与粒子模拟让“虚拟细胞”动起来。','预测细胞对药物或基因改变的反应，研究癌症与代谢疾病、药物毒性预筛，减少动物与细胞实验。','点击细胞器查看功能；线粒体在缓慢运动'],
+['场景9 · 人体器官与血流仿真','把 CT/MRI 影像分割成器官三维网格，赋予弹性、电导、血液黏度等组织参数，建立人体“数字孪生”；右侧为动脉狭窄处的血流 CFD：红点是血细胞，管壁颜色为剪切力。','预测血管狭窄与斑块风险、规划手术与支架、评估药物在器官间的分布，实现个性化治疗。','点击器官或血管壁查看；颜色 蓝=低，红=高（示意）']
+];
+const info=document.getElementById('info'),tabs=document.getElementById('tabs'),tip=document.getElementById('tip'),lgd=document.getElementById('lg');
+let cur=0,zoom=1,th=.6,ph=1.25,idle=0;const tgt=new T.Vector3();
+function show(k){cur=k;SC.forEach((s,i)=>s.g.visible=i==k);[...tabs.children].forEach((b,i)=>b.className=i==k?'on':'');const d=D[k];
+let h=`<h2>${d[0]}</h2><p><b>解说：</b>${d[1]}</p>`;
+if(k==5)h+=`<p><b>动手试一试：</b>输入参数，浏览器会真的求解三维热传导方程，预测散热块温度（示例：芯片散热材料研发）。立方体单元颜色=温度。</p><div class="fm"><label>材料<select id="s_m"></select></label><label>导热系数 k<input id="s_k" type="number" value="400"></label><label>功率 P(W)<input id="s_p" type="number" value="60"></label><label>边长 L(cm)<input id="s_l" type="number" value="4"></label><label>散热 h(W/m²K)<input id="s_h" type="number" value="800"></label><label>热源占底面%<input id="s_f" type="number" value="30"></label><label>限温(°C)<input id="s_t" type="number" value="100"></label><label>网格 n³<select id="s_n"><option>6</option><option selected>8</option><option>10</option><option>12</option></select></label></div><p><button class="bt" id="s_r">▶ 运行仿真</button><button class="bt" id="s_s">🔍 筛选候选材料+AI代理</button><button class="bt" id="s_z">重置</button><label><input type="checkbox" id="s_c"> 剖开看内部</label></p><ol id="sout"><li id="so1">实物采集</li><li id="so2">三维坐标数字化</li><li id="so3">物理参数赋值</li><li id="so4">代入数学模型运算</li><li id="so5">得到预测结果</li></ol><p id="sres"></p><p><b>重要：</b>即便高精度仿真，最终仍需实体实验验证（接触热阻、真实散热条件等）；意外的实验现象，依旧可能带来颠覆性发现。</p>`;
+else h+=`<p><b>作用：</b>${d[2]}</p><p id="hint">${d[3]}｜单指旋转，双指缩放/平移，⟲复位</p>`;
+if(k==4)h+=FORM5;if(k==6)h+=FORM7;info.innerHTML=h;info.style.maxHeight=(k==4||k==5||k==6)?"56vh":"38vh";if(k==5)ui6();if(k==4)ui5();if(k==6)ui7();info.scrollTop=0;lgd.style.display=(k==2||k==3||k==5||k==8)?'block':'none';tip.style.display='none';resize()}
+D.forEach((d,i)=>{const b=document.createElement('button');b.textContent=['1 晶体','2 药物','3 生物力学','4 精密机械','5 托卡马克','6 原理总览','7 基因DNA','8 细胞','9 人体血流'][i];b.onclick=()=>show(i);tabs.appendChild(b)});
+{const b=document.createElement("button");b.textContent="⟲ 复位";b.onclick=()=>{zoom=1;th=.6;ph=1.25;tgt.set(0,0,0)};tabs.appendChild(b)}
+setInterval(()=>{const l=document.querySelectorAll('#fl li');if(!l.length)return;const t=Math.floor(Date.now()/1800)%5;l.forEach((e,i)=>e.className=i==t?'on':'')},300);
+
+/* ---------- 交互 ---------- */
+const ptr=new Map(),ray=new T.Raycaster(),nd=new T.Vector2();let moved=0;
+function pick(e){nd.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight*2-1));
+const ox=0,oy=(vo.y/innerHeight)*2;nd.y=-((e.clientY+vo.y)/innerHeight*2-1);ray.setFromCamera(nd,cam);
+const hs=ray.intersectObjects(SC[cur].pk,false),h=hs.find(x=>!x.object.userData.bg)||hs[0];if(h&&h.object.userData.tip){tip.textContent=h.object.userData.tip;tip.style.display='block';tip.style.left=Math.min(e.clientX+12,innerWidth-tip.offsetWidth-6)+'px';tip.style.top=Math.max(50,e.clientY-34)+'px'}else tip.style.display='none'}
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);moved=0;idle=0});
+cv.addEventListener('pointermove',e=>{const p=ptr.get(e.pointerId);idle=0;
+if(p){if(ptr.size==1){th-=(e.clientX-p[0])*.008;ph=Math.min(3,Math.max(.2,ph-(e.clientY-p[1])*.008));moved+=Math.abs(e.clientX-p[0])+Math.abs(e.clientY-p[1])}
+else{const o=[...ptr.entries()].find(a=>a[0]!=e.pointerId)[1],d0=Math.hypot(p[0]-o[0],p[1]-o[1]),d1=Math.hypot(e.clientX-o[0],e.clientY-o[1]);zoom=Math.min(3,Math.max(.25,zoom*d0/d1));moved+=9;const k=rd*.93/innerHeight,dx=(e.clientX-p[0])/2*k,dy=(e.clientY-p[1])/2*k,m=cam.matrixWorld.elements;tgt.x+=-m[0]*dx+m[4]*dy;tgt.y+=-m[1]*dx+m[5]*dy;tgt.z+=-m[2]*dx+m[6]*dy}
+ptr.set(e.pointerId,[e.clientX,e.clientY])}else if(e.pointerType=='mouse')pick(e)});
+const up=e=>{ptr.delete(e.pointerId);if(moved<6&&e.type=='pointerup')pick(e)};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.min(2.5,Math.max(.4,zoom*(1+e.deltaY*.001)))},{passive:false});
+let vo={y:0};
+function resize(){const w=innerWidth,h=innerHeight;R.setSize(w,h);cam.aspect=w/h;const pH=info.offsetHeight,tH=tabs.offsetHeight;vo.y=(pH-tH)/2;cam.setViewOffset(w,h,0,vo.y,w,h);cam.updateProjectionMatrix()}
+addEventListener('resize',resize);
+const ck=new T.Clock();let rd=11;
+(function loop(){requestAnimationFrame(loop);const dt=Math.min(ck.getDelta(),.05),t=ck.elapsedTime;
+heats.forEach(m=>m.uniforms.t.value=t);SC[cur].up.forEach(f=>f(t,dt));
+idle+=dt;if(idle>3&&!ptr.size)th+=dt*.15;
+const asp=innerWidth/innerHeight,tr=BR[cur]*zoom*(asp<1?1/Math.pow(asp,.8):1);rd+=(tr-rd)*.1;
+cam.position.set(tgt.x+rd*Math.sin(ph)*Math.sin(th),tgt.y+rd*Math.cos(ph),tgt.z+rd*Math.sin(ph)*Math.cos(th));cam.lookAt(tgt);R.render(S,cam)})();
+show(0);
+</script></body></html>
