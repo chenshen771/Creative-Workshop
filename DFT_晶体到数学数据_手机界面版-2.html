@@ -1,0 +1,1156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>DFT 材料仿真｜晶体到数学数据可视化</title>
+<style>
+:root{
+  --bg:#06111f;
+  --panel:#0a1a2d;
+  --panel2:#0c2037;
+  --line:rgba(78,164,255,.22);
+  --line2:rgba(78,164,255,.38);
+  --text:#dcecff;
+  --muted:#7fa0be;
+  --cyan:#49dfff;
+  --blue:#4e9dff;
+  --violet:#8f7cff;
+  --green:#4ff2bb;
+  --amber:#ffc46b;
+  --danger:#ff6f8f;
+  --shadow:0 16px 42px rgba(0,0,0,.28);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--text);
+  background:
+    radial-gradient(circle at 18% 0%, rgba(45,119,210,.16), transparent 36%),
+    radial-gradient(circle at 90% 22%, rgba(101,73,255,.10), transparent 32%),
+    linear-gradient(180deg,#06111f 0%,#071424 60%,#05101c 100%);
+  overflow:hidden;
+}
+button{font:inherit}
+.app{height:100%;display:grid;grid-template-rows:auto 1fr auto;min-height:0}
+.topbar{
+  height:68px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 20px;border-bottom:1px solid var(--line);background:rgba(5,16,29,.82);backdrop-filter:blur(16px);
+}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{
+  width:36px;height:36px;border:1px solid rgba(73,223,255,.48);border-radius:10px;
+  display:grid;place-items:center;color:var(--cyan);box-shadow:0 0 24px rgba(73,223,255,.10) inset;
+  background:linear-gradient(145deg,rgba(44,171,255,.13),rgba(111,90,255,.08));
+}
+.brand h1{margin:0;font-size:16px;letter-spacing:.08em;font-weight:700}
+.brand small{color:var(--muted);font-size:11px;letter-spacing:.08em}
+.topmeta{display:flex;gap:8px;align-items:center}
+.pill{
+  border:1px solid var(--line);padding:7px 10px;border-radius:999px;
+  color:#acd2ee;background:rgba(16,42,68,.44);font-size:11px;
+}
+.main{
+  min-height:0;display:grid;grid-template-columns:250px 1fr 290px;gap:0;
+}
+.sidebar{
+  min-height:0;border-right:1px solid var(--line);padding:18px 14px;overflow:auto;
+  background:rgba(3,13,25,.34)
+}
+.section-title{color:#87a8c6;font-size:10px;letter-spacing:.18em;margin:4px 8px 12px;text-transform:uppercase}
+.steps{display:flex;flex-direction:column;gap:8px}
+.step-btn{
+  border:1px solid transparent;color:#abc3da;background:transparent;border-radius:12px;
+  padding:12px 12px;display:flex;align-items:center;gap:12px;text-align:left;cursor:pointer;
+  transition:.18s ease;
+}
+.step-btn:hover{background:rgba(73,223,255,.05);border-color:rgba(73,223,255,.14)}
+.step-btn.active{
+  background:linear-gradient(90deg,rgba(59,171,255,.12),rgba(92,101,255,.06));
+  border-color:rgba(73,223,255,.28);color:#e5f5ff;box-shadow:var(--shadow)
+}
+.num{
+  width:29px;height:29px;border-radius:9px;display:grid;place-items:center;
+  border:1px solid var(--line2);color:#8db2d2;font-size:12px;font-weight:700;flex:none;
+}
+.active .num{color:var(--cyan);border-color:rgba(73,223,255,.6);box-shadow:0 0 18px rgba(73,223,255,.12) inset}
+.step-btn strong{display:block;font-size:12px;margin-bottom:3px}
+.step-btn span{display:block;font-size:10px;color:#6686a4}
+.sidebar-note{
+  margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:12px;background:rgba(10,28,46,.50);
+  color:#7392ae;font-size:10px;line-height:1.65;
+}
+.stage{
+  min-width:0;min-height:0;position:relative;overflow:hidden;
+  background:
+    linear-gradient(rgba(39,98,152,.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(39,98,152,.035) 1px, transparent 1px);
+  background-size:32px 32px;
+}
+.stage::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(circle at 50% 42%,rgba(29,120,217,.09),transparent 48%)
+}
+#viz{width:100%;height:100%;display:block;touch-action:none}
+.stage-overlay{position:absolute;inset:0;pointer-events:none}
+.step-head{
+  position:absolute;left:22px;top:18px;max-width:520px;
+}
+.kicker{font-size:10px;letter-spacing:.18em;color:var(--cyan);text-transform:uppercase}
+.step-title{font-size:23px;font-weight:750;letter-spacing:.01em;margin:6px 0 8px}
+.step-desc{font-size:12px;color:#91aec8;line-height:1.6;max-width:560px}
+.data-chips{
+  position:absolute;left:22px;bottom:18px;display:flex;flex-wrap:wrap;gap:8px;max-width:70%;
+}
+.data-chip{
+  font-size:10px;color:#9cc8e9;padding:7px 9px;border:1px solid var(--line);
+  border-radius:8px;background:rgba(5,19,33,.62);backdrop-filter:blur(8px)
+}
+.data-chip b{color:#d7efff;font-weight:600}
+.control{
+  position:absolute;right:18px;top:18px;display:flex;gap:6px;pointer-events:auto;
+}
+.ctrl-btn{
+  border:1px solid var(--line);background:rgba(5,18,32,.72);color:#b7d3ea;
+  border-radius:9px;padding:8px 10px;cursor:pointer;font-size:11px;
+}
+.ctrl-btn:hover{border-color:rgba(73,223,255,.4);color:#e7f8ff}
+.hint{
+  position:absolute;right:18px;bottom:18px;color:#5e7e9c;font-size:10px;
+  background:rgba(3,13,24,.40);padding:6px 8px;border-radius:8px;border:1px solid rgba(73,223,255,.08)
+}
+.inspector{
+  border-left:1px solid var(--line);padding:18px 14px;overflow:auto;background:rgba(4,14,26,.36)
+}
+.card{
+  border:1px solid var(--line);background:linear-gradient(180deg,rgba(10,30,49,.68),rgba(6,21,36,.48));
+  border-radius:13px;padding:12px;margin-bottom:10px;box-shadow:var(--shadow)
+}
+.card h3{margin:0 0 9px;font-size:11px;letter-spacing:.08em;color:#bcd6eb}
+.metric{display:grid;grid-template-columns:1fr auto;gap:6px;margin:7px 0;font-size:10px}
+.metric span{color:#7595b3}.metric b{color:#def2ff;font-weight:600}
+.mini-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.mini{
+  padding:9px;border:1px solid rgba(78,164,255,.16);border-radius:9px;background:rgba(3,15,28,.30)
+}
+.mini label{display:block;color:#6685a4;font-size:9px;margin-bottom:3px}
+.mini strong{font-size:12px}
+.progress{height:5px;border-radius:999px;background:#07111e;overflow:hidden;border:1px solid rgba(78,164,255,.12)}
+.progress i{display:block;height:100%;width:72%;background:linear-gradient(90deg,var(--cyan),var(--violet))}
+.legend{display:flex;gap:8px;align-items:center;font-size:9px;color:#6e8ba7;margin-top:8px}
+.dot{width:7px;height:7px;border-radius:50%}
+.bottom{
+  border-top:1px solid var(--line);background:rgba(4,13,24,.94);padding:10px 14px 12px;
+}
+.compare{
+  display:grid;grid-template-columns:1fr 1fr;gap:10px;
+}
+.compare-card{
+  border:1px solid var(--line);border-radius:12px;padding:11px 13px;
+  background:linear-gradient(135deg,rgba(10,29,48,.72),rgba(5,17,30,.60));position:relative;overflow:hidden
+}
+.compare-card::after{
+  content:"";position:absolute;right:-36px;top:-36px;width:110px;height:110px;border-radius:50%;
+  background:radial-gradient(circle,rgba(73,223,255,.12),transparent 66%);pointer-events:none
+}
+.compare-card.alt::after{background:radial-gradient(circle,rgba(143,124,255,.12),transparent 66%)}
+.compare-title{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.compare-title strong{font-size:11px}.badge{font-size:9px;color:#75b8e8;border:1px solid rgba(72,178,255,.22);padding:3px 6px;border-radius:999px}
+.compare-card.alt .badge{color:#b2a7ff;border-color:rgba(143,124,255,.22)}
+.compare-copy{font-size:10px;color:#7f9db8;line-height:1.5}
+.timeline{display:flex;align-items:center;gap:5px;margin-top:7px}
+.seg{height:4px;flex:1;border-radius:999px;background:#12263a}.seg.on{background:linear-gradient(90deg,var(--cyan),var(--blue))}
+.alt .seg.on{background:linear-gradient(90deg,#988bff,#6d83ff)}
+.footerbar{
+  display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding:0 2px
+}
+.status{font-size:9px;color:#5f7e99}.nav{display:flex;gap:7px}
+.nav button{
+  min-width:88px;border:1px solid var(--line);background:#0a1b2d;color:#abc8df;border-radius:8px;
+  padding:8px 11px;cursor:pointer;font-size:11px
+}
+.nav button.primary{
+  color:#e9fbff;border-color:rgba(73,223,255,.38);background:linear-gradient(90deg,rgba(31,108,163,.55),rgba(74,76,160,.45))
+}
+.nav button:disabled{opacity:.35;cursor:not-allowed}
+@media (max-width:1000px){
+  body{overflow:auto}
+  .app{height:auto;min-height:100%}
+  .main{grid-template-columns:1fr}
+  .sidebar,.inspector{display:none}
+  .stage{height:70vh;min-height:520px}
+  .bottom{position:relative}
+  .compare{grid-template-columns:1fr}
+}
+
+/* =========================
+   手机界面增强
+   ========================= */
+@media (max-width:1000px){
+  :root{
+    --mobile-bottom: 178px;
+  }
+  html,body{
+    width:100%;
+    min-width:0;
+    height:100%;
+    overflow:hidden;
+    overscroll-behavior:none;
+  }
+  .app{
+    height:100dvh;
+    min-height:0;
+    grid-template-rows:54px minmax(0,1fr) auto;
+  }
+  .topbar{
+    height:54px;
+    padding:0 12px;
+    position:relative;
+    z-index:10;
+  }
+  .logo{
+    width:30px;height:30px;border-radius:8px;
+    font-size:12px;
+  }
+  .brand{
+    gap:8px;
+    min-width:0;
+  }
+  .brand h1{
+    font-size:12px;
+    letter-spacing:.045em;
+    white-space:nowrap;
+  }
+  .brand small{
+    font-size:9px;
+    margin-top:1px;
+    display:block;
+    white-space:nowrap;
+  }
+  .topmeta{
+    gap:4px;
+  }
+  .pill{
+    padding:5px 7px;
+    font-size:8px;
+  }
+  .pill:last-child{
+    display:none;
+  }
+
+  .main{
+    min-height:0;
+    display:flex;
+    flex-direction:column;
+    gap:0;
+  }
+
+  /* 手机上把步骤栏放到主视图上方 */
+  .sidebar{
+    display:block;
+    order:0;
+    width:100%;
+    height:67px;
+    min-height:67px;
+    padding:7px 8px 6px;
+    border-right:0;
+    border-bottom:1px solid var(--line);
+    overflow-x:auto;
+    overflow-y:hidden;
+    background:rgba(3,13,25,.72);
+    scrollbar-width:none;
+  }
+  .sidebar::-webkit-scrollbar{display:none}
+  .section-title,
+  .sidebar-note{display:none}
+  .steps{
+    height:100%;
+    flex-direction:row;
+    align-items:stretch;
+    gap:7px;
+    width:max-content;
+  }
+  .step-btn{
+    width:96px;
+    min-width:96px;
+    height:53px;
+    padding:7px 8px;
+    gap:7px;
+    border-radius:10px;
+    border-color:rgba(78,164,255,.12);
+    background:rgba(8,25,42,.48);
+  }
+  .step-btn.active{
+    background:linear-gradient(145deg,rgba(59,171,255,.17),rgba(92,101,255,.09));
+    border-color:rgba(73,223,255,.42);
+  }
+  .num{
+    width:23px;height:23px;
+    border-radius:7px;
+    font-size:9px;
+  }
+  .step-btn strong{font-size:10px;line-height:1.1}
+  .step-btn span{font-size:8px;line-height:1.1}
+
+  .stage{
+    order:1;
+    width:100%;
+    height:auto;
+    min-height:0;
+    flex:1 1 auto;
+    position:relative;
+  }
+  .stage::before{
+    background:radial-gradient(circle at 50% 43%,rgba(29,120,217,.12),transparent 55%);
+  }
+  #viz{
+    width:100%;
+    height:100%;
+  }
+  .stage-overlay{
+    pointer-events:none;
+  }
+  .step-head{
+    left:13px;
+    right:13px;
+    top:12px;
+    max-width:none;
+  }
+  .kicker{
+    font-size:8px;
+    letter-spacing:.13em;
+  }
+  .step-title{
+    font-size:17px;
+    line-height:1.25;
+    margin:4px 0 5px;
+    max-width:100%;
+  }
+  .step-desc{
+    font-size:10px;
+    line-height:1.5;
+    max-width:100%;
+    color:#88a7c2;
+  }
+  .control{
+    left:13px;
+    right:13px;
+    top:auto;
+    bottom:58px;
+    justify-content:flex-end;
+  }
+  .ctrl-btn{
+    padding:6px 8px;
+    font-size:9px;
+    border-radius:8px;
+    background:rgba(5,18,32,.68);
+  }
+  .data-chips{
+    left:13px;
+    right:13px;
+    bottom:11px;
+    max-width:none;
+    gap:5px;
+  }
+  .data-chip{
+    font-size:8px;
+    padding:5px 7px;
+    border-radius:7px;
+  }
+  .data-chip b{font-weight:700}
+  .hint{
+    right:13px;
+    bottom:41px;
+    font-size:8px;
+    padding:4px 6px;
+    opacity:.8;
+  }
+
+  /* 右侧检查器改成手机顶部浮动信息条，只保留关键值 */
+  .inspector{
+    order:2;
+    width:100%;
+    height:0;
+    padding:0;
+    border:0;
+    overflow:visible;
+    background:transparent;
+    pointer-events:none;
+  }
+  .inspector .card{
+    display:none;
+  }
+
+  /* 底部对比区 */
+  .bottom{
+    padding:8px 9px calc(8px + env(safe-area-inset-bottom));
+    border-top:1px solid var(--line);
+    background:rgba(4,13,24,.97);
+    position:relative;
+    z-index:15;
+  }
+  .compare{
+    grid-template-columns:1fr 1fr;
+    gap:6px;
+  }
+  .compare-card{
+    min-height:76px;
+    padding:8px 9px;
+    border-radius:9px;
+  }
+  .compare-title{
+    margin-bottom:4px;
+    gap:5px;
+  }
+  .compare-title strong{
+    font-size:9px;
+    line-height:1.25;
+  }
+  .badge{
+    display:none;
+  }
+  .compare-copy{
+    font-size:8px;
+    line-height:1.42;
+    display:-webkit-box;
+    -webkit-box-orient:vertical;
+    -webkit-line-clamp:3;
+    overflow:hidden;
+  }
+  .timeline{
+    margin-top:5px;
+    gap:3px;
+  }
+  .seg{height:3px}
+
+  .footerbar{
+    margin-top:7px;
+    gap:7px;
+  }
+  .status{
+    font-size:8px;
+    line-height:1.25;
+    flex:1;
+  }
+  .nav{
+    gap:5px;
+  }
+  .nav button{
+    min-width:67px;
+    padding:7px 7px;
+    font-size:10px;
+    border-radius:8px;
+  }
+
+  /* 让最后一步的示意图在窄屏更舒服 */
+  .stage canvas{
+    display:block;
+  }
+}
+
+/* 超窄手机进一步压缩 */
+@media (max-width:420px){
+  .topmeta .pill:first-child{display:none}
+  .brand h1{font-size:11px}
+  .step-btn{width:91px;min-width:91px}
+  .step-title{font-size:16px}
+  .compare-copy{-webkit-line-clamp:2}
+  .nav button{min-width:64px}
+}
+
+/* 横屏手机 */
+@media (min-width:700px) and (max-width:1000px) and (orientation:landscape){
+  .app{grid-template-rows:54px minmax(0,1fr) auto}
+  .sidebar{height:61px;min-height:61px}
+  .stage{min-height:300px}
+  .compare-card{min-height:65px}
+  .compare-copy{-webkit-line-clamp:2}
+}
+
+#viz{position:absolute;left:0;top:0}
+@media (max-width:1000px){
+  .sidebar{position:relative;flex:none}
+  .stage-overlay{display:flex;flex-direction:column;padding:12px 13px 10px}
+  .step-head,.control,.data-chips,.hint{position:static}
+  .step-head{flex:none}
+  .step-desc{font-size:11px}
+  .control{margin-top:auto;margin-bottom:6px;justify-content:flex-end;flex:none}
+  .data-chips{flex:none;max-width:none}
+  .hint{display:none}
+}
+@media (max-width:1000px){
+  html,body{max-width:100vw;overflow-x:hidden}
+  .app{grid-template-columns:minmax(0,1fr);width:100%;max-width:100vw}
+  .app>*,.main,.stage,.bottom,.compare,.compare-card,.footerbar{min-width:0;max-width:100%}
+  .sidebar{width:100%;max-width:100%}
+  .compare{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .stage-overlay{min-width:0}
+  .step-head,.step-desc,.step-title{min-width:0;max-width:100%;overflow-wrap:anywhere}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">∇²</div>
+      <div>
+        <h1>CRYSTAL → DATA → DFT</h1>
+        <small>晶体材料到数学仿真的可视化演示</small>
+      </div>
+    </div>
+    <div class="topmeta">
+      <span class="pill">离线 · 单文件</span>
+      <span class="pill">DFT 仿真流程</span>
+    </div>
+  </header>
+
+  <main class="main">
+    <aside class="sidebar">
+      <div class="section-title">仿真流程</div>
+      <div class="steps">
+        <button class="step-btn active" data-step="0"><div class="num">01</div><div><strong>晶体晶胞</strong><span>原子坐标 · 晶格矢量</span></div></button>
+        <button class="step-btn" data-step="1"><div class="num">02</div><div><strong>空间网格化</strong><span>离散微小计算单元</span></div></button>
+        <button class="step-btn" data-step="2"><div class="num">03</div><div><strong>电子密度热力云</strong><span>ρ(x,y,z) 分布</span></div></button>
+        <button class="step-btn" data-step="3"><div class="num">04</div><div><strong>数学层</strong><span>泛函 · 方程 · 矩阵</span></div></button>
+        <button class="step-btn" data-step="4"><div class="num">05</div><div><strong>结果输出</strong><span>能带 · 费米面</span></div></button>
+      </div>
+
+      <div class="sidebar-note">
+        拖动主视图可旋转晶胞 / 网格 / 费米面。步骤切换不会重新加载页面，所有数据均在本地演示生成。
+      </div>
+    </aside>
+
+    <section class="stage">
+      <canvas id="viz"></canvas>
+      <div class="stage-overlay">
+        <div class="step-head">
+          <div class="kicker" id="kicker">STEP 01 / 晶体结构</div>
+          <div class="step-title" id="stepTitle">晶体晶胞：把材料变成坐标数据</div>
+          <div class="step-desc" id="stepDesc">先用晶格矢量定义一个周期性晶胞，再用 x、y、z 坐标描述原子在其中的位置。这里用示意性 Si 晶胞展示“结构 → 数字”的入口。</div>
+        </div>
+        <div class="control">
+          <button class="ctrl-btn" id="autoBtn">自动旋转：开</button>
+          <button class="ctrl-btn" id="resetBtn">复位视角</button>
+        </div>
+        <div class="data-chips" id="dataChips">
+          <div class="data-chip"><b>材料</b> Si (diamond)</div>
+          <div class="data-chip"><b>a</b> 5.43 Å</div>
+          <div class="data-chip"><b>原子数</b> 8</div>
+          <div class="data-chip"><b>坐标系</b> 笛卡尔坐标</div>
+        </div>
+        <div class="hint">左右拖动旋转 · 双指缩放</div>
+      </div>
+    </section>
+
+    <aside class="inspector">
+      <div class="card">
+        <h3>仿真状态</h3>
+        <div class="metric"><span>晶格维度</span><b id="dimVal">3D</b></div>
+        <div class="metric"><span>离散网格</span><b id="gridVal">1,000+ cells</b></div>
+        <div class="metric"><span>核心对象</span><b id="objVal">原子位置</b></div>
+        <div class="metric"><span>渲染层</span><b>本地绘制</b></div>
+      </div>
+
+      <div class="card">
+        <h3>数值流程</h3>
+        <div class="mini-grid">
+          <div class="mini"><label>Input</label><strong id="inputVal">Rᵢ</strong></div>
+          <div class="mini"><label>网格</label><strong id="grid2Val">r</strong></div>
+          <div class="mini"><label>场</label><strong id="fieldVal">ρ(r)</strong></div>
+          <div class="mini"><label>输出</label><strong id="outVal">Eₙ(k)</strong></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>步骤进度</h3>
+        <div class="progress"><i id="prog"></i></div>
+        <div class="legend"><span class="dot" style="background:var(--cyan)"></span><span id="progressText">01 / 05</span><span style="margin-left:auto">流程</span></div>
+      </div>
+
+      <div class="card">
+        <h3>科学说明</h3>
+        <div id="note" style="font-size:10px;color:#7d9ab4;line-height:1.65">
+          DFT 的核心不是“直接看见电子”，而是将电子密度等连续场离散到可计算的数学表示中，再通过自洽计算得到能量、能带等物理量。
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="bottom">
+    <div class="compare">
+      <div class="compare-card">
+        <div class="compare-title"><strong>AI 定向筛选新材料</strong><span class="badge">数据 → 筛选</span></div>
+        <div class="compare-copy">输入目标性质 → 生成候选结构 → 计算/预测 → 筛选高价值候选。核心是从海量化学空间里缩小搜索范围。</div>
+        <div class="timeline"><span class="seg on"></span><span class="seg on"></span><span class="seg on"></span><span class="seg"></span></div>
+      </div>
+      <div class="compare-card alt">
+        <div class="compare-title"><strong>实验意外 / 失败样本发掘新材料</strong><span class="badge">意外 → 发现</span></div>
+        <div class="compare-copy">异常颜色、意外相变、失败配方或未知峰 → 保留异常数据 → 反向解析结构 → 再进入计算验证。</div>
+        <div class="timeline"><span class="seg on"></span><span class="seg"></span><span class="seg on"></span><span class="seg on"></span></div>
+      </div>
+    </div>
+    <div class="footerbar">
+      <div class="status" id="status">演示数据：示意性生成，不代表真实 DFT 计算结果</div>
+      <div class="nav">
+        <button id="prevBtn">上一步</button>
+        <button class="primary" id="nextBtn">下一步</button>
+      </div>
+    </div>
+  </footer>
+</div>
+
+<script>
+/* ==========================================================
+   完全离线的 3D 可视化核心
+   - 不依赖外部 CDN / 图片 / 字体 / API
+   - 使用 Canvas 2D 做轻量级透视投影与深度排序
+   - 支持鼠标 / 触摸拖拽旋转
+   ========================================================== */
+
+const canvas = document.getElementById('viz');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+
+function resize(){
+  const r = canvas.getBoundingClientRect();
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = Math.max(1, Math.floor(r.width * DPR));
+  H = Math.max(1, Math.floor(r.height * DPR));
+  canvas.width = W; canvas.height = H;
+}
+window.addEventListener('resize', resize);
+resize();
+let VY=0, VH=0;
+const stageEl=document.querySelector('.stage'),headEl=document.querySelector('.step-head'),ctlEl=document.querySelector('.control');
+function layout(){
+  const sr=stageEl.getBoundingClientRect();
+  if(window.matchMedia('(max-width:1000px)').matches){
+    const hb=headEl.getBoundingClientRect().bottom-sr.top+6;
+    const ct=ctlEl.getBoundingClientRect().top-sr.top-6;
+    VY=hb; VH=Math.max(150,ct-hb);
+  }else{VY=0;VH=sr.height;}
+}
+if(window.ResizeObserver) new ResizeObserver(resize).observe(stageEl);
+const narrow=()=>W/DPR<520;
+
+const COLORS = {
+  bg:'#06111f', line:'#2a86c7', cyan:'#49dfff', blue:'#4e9dff',
+  violet:'#8f7cff', green:'#4ff2bb', amber:'#ffc46b', red:'#ff6f8f',
+  text:'#dcecff', muted:'#7898b5'
+};
+
+const steps = [
+  {
+    kicker:'STEP 01 / 晶体结构',
+    title:'晶体晶胞：把材料变成坐标数据',
+    desc:'先用晶格矢量定义一个周期性晶胞，再用 x、y、z 坐标描述原子在其中的位置。这里用示意性 Si 晶胞展示“结构 → 数字”的入口。',
+    obj:'原子位置', input:'Rᵢ', grid:'r', field:'ρ(r)', out:'Eₙ(k)',
+    gridVal:'1,000+ cells',
+    note:'DFT 的输入之一是晶体几何：晶格矢量 + 原子种类 + 原子位置。程序随后可以把这些离散坐标转换成可计算的空间表示。',
+    chips:[
+      ['材料','Si (diamond)'],['a','5.43 Å'],['原子数','8'],['坐标系','笛卡尔坐标']
+    ]
+  },
+  {
+    kicker:'STEP 02 / 空间离散',
+    title:'空间网格化：把连续空间切成计算格子',
+    desc:'晶胞被离散为三维网格。每一个格点都可以存储一个数值，例如势能、电子密度或波函数值。',
+    obj:'网格点', input:'Rᵢ', grid:'rⱼ', field:'f(rⱼ)', out:'Δr',
+    gridVal:'18 × 18 × 18',
+    note:'实际程序会根据平面波截断能、有限差分精度等参数控制离散精度。网格越细，通常计算量越大，但空间分辨率也越高。',
+    chips:[
+      ['网格','18 × 18 × 18'],['晶胞','周期边界'],['Δx','0.30 Å'],['采样点','5,832']
+    ]
+  },
+  {
+    kicker:'STEP 03 / 电子密度',
+    title:'电子密度热力云：得到 ρ(x,y,z)',
+    desc:'网格上的电子密度不再是“一个电子的位置”，而是每个空间点的概率/密度场。颜色可视化其高低，形成热力云。',
+    obj:'电子密度', input:'ρ⁽ⁿ⁾(r)', grid:'rⱼ', field:'ρ(r)', out:'E[ρ]',
+    gridVal:'5,832 field values',
+    note:'电子密度是 DFT 中非常重要的核心变量。示意图用透明体素、光晕与等值层表达高低密度区域。',
+    chips:[
+      ['场','ρ(x,y,z)'],['范围','0.00 – 1.00'],['等值层','0.28'],['状态','SCF 输入']
+    ]
+  },
+  {
+    kicker:'STEP 04 / 数学计算',
+    title:'数学层：方程、矩阵与自洽迭代',
+    desc:'将空间函数映射到可计算的数学对象：哈密顿量、重叠矩阵、密度矩阵与特征值问题，共同构成 DFT 数值求解的一层。',
+    obj:'矩阵 / 方程', input:'H[ρ]', grid:'basis', field:'ψᵢ', out:'εᵢ',
+    gridVal:'8 × 8 matrix (demo)',
+    note:'典型求解可以写成类似 Hψ = εSψ 的广义特征值问题；在自洽场（SCF）循环中，ρ 又会由轨道结果更新，直到达到收敛条件。',
+    chips:[
+      ['方程','Hψ = εSψ'],['循环','SCF × 24'],['误差','1.7×10⁻⁶'],['收敛','YES']
+    ]
+  },
+  {
+    kicker:'STEP 05 / 材料结果',
+    title:'结果输出：能带结构 + 费米面',
+    desc:'完成收敛后，可把本征值沿高对称 k 路径绘成能带；三维动量空间中的等能面则可以形成费米面等结果。',
+    obj:'能带 / 费米面', input:'εₙ(k)', grid:'k-space', field:'E(k)', out:'能带数量',
+    gridVal:'120 个 k 点',
+    note:'能带与费米面是“数学求解结果 → 材料物理性质”的代表性可视化。真实结果需要真实晶体结构、赝势、参数和数值收敛测试。',
+    chips:[
+      ['能带数量','8'],['高对称路径','Γ–X–W–L–Γ'],['费米能级','5.26 eV'],['输出','BANDS / FS']
+    ]
+  }
+];
+
+let currentStep = 0;
+let autoRotate = true;
+let yaw = -0.55, pitch = 0.38, zoom = 1;
+let dragging = false, lastX = 0, lastY = 0;
+
+function setStep(s){
+  currentStep = Math.max(0, Math.min(4, s));
+  document.querySelectorAll('.step-btn').forEach(btn=>{
+    btn.classList.toggle('active', +btn.dataset.step === currentStep);
+  });
+  const d = steps[currentStep];
+  document.getElementById('kicker').textContent = d.kicker;
+  document.getElementById('stepTitle').textContent = d.title;
+  document.getElementById('stepDesc').textContent = d.desc;
+  document.getElementById('objVal').textContent = d.obj;
+  document.getElementById('inputVal').textContent = d.input;
+  document.getElementById('grid2Val').textContent = d.grid;
+  document.getElementById('fieldVal').textContent = d.field;
+  document.getElementById('outVal').textContent = d.out;
+  document.getElementById('gridVal').textContent = d.gridVal;
+  document.getElementById('note').textContent = d.note;
+  document.getElementById('progressText').textContent = String(currentStep+1).padStart(2,'0')+' / 05';
+  document.getElementById('prog').style.width = ((currentStep+1)/5*100)+'%';
+  const sb=document.querySelector('.sidebar'),ab=document.querySelector('.step-btn.active');
+  if(sb&&ab) sb.scrollTo({left:ab.offsetLeft-(sb.clientWidth-ab.offsetWidth)/2,behavior:'smooth'});
+  document.getElementById('prevBtn').disabled = currentStep === 0;
+  document.getElementById('nextBtn').disabled = currentStep === 4;
+  document.getElementById('nextBtn').textContent = currentStep === 4 ? '已到最后一步' : '下一步';
+  document.getElementById('status').textContent =
+    currentStep===0 ? '交互：拖动观察晶胞 / 坐标' :
+    currentStep===1 ? '离散化：网格点越密，空间分辨率越高' :
+    currentStep===2 ? '场变量：颜色 + 透明度表示 ρ(r)' :
+    currentStep===3 ? '数值层：矩阵求解 + SCF 自洽迭代（示意）' :
+    '输出：能带与费米面（示意性结果）';
+  const chipHost = document.getElementById('dataChips');
+  chipHost.innerHTML = d.chips.map(x=>'<div class="data-chip"><b>'+x[0]+'</b> '+x[1]+'</div>').join('');
+}
+
+document.querySelectorAll('.step-btn').forEach(btn=>{
+  btn.addEventListener('click',()=>setStep(+btn.dataset.step));
+});
+document.getElementById('prevBtn').addEventListener('click',()=>setStep(currentStep-1));
+document.getElementById('nextBtn').addEventListener('click',()=>setStep(currentStep+1));
+document.getElementById('autoBtn').addEventListener('click',()=>{
+  autoRotate = !autoRotate;
+  document.getElementById('autoBtn').textContent = '自动旋转：'+(autoRotate?'开':'关');
+});
+document.getElementById('resetBtn').addEventListener('click',()=>{
+  yaw=-0.55; pitch=0.38; zoom=1;
+});
+
+const ptrs=new Map();let pinch0=0,zoom0=1;
+canvas.addEventListener('pointerdown',e=>{
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  canvas.setPointerCapture?.(e.pointerId);
+  if(ptrs.size===1){dragging=true;lastX=e.clientX;lastY=e.clientY;}
+  else if(ptrs.size===2){dragging=false;const [p,q]=[...ptrs.values()];pinch0=Math.hypot(p.x-q.x,p.y-q.y);zoom0=zoom;}
+});
+canvas.addEventListener('pointermove',e=>{
+  if(!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size===2){const [p,q]=[...ptrs.values()];if(pinch0>0)zoom=clamp(zoom0*Math.hypot(p.x-q.x,p.y-q.y)/pinch0,.68,1.55);return;}
+  if(!dragging) return;
+  yaw += (e.clientX-lastX)*0.008;
+  pitch += (e.clientY-lastY)*0.008;
+  pitch = Math.max(-1.35, Math.min(1.35, pitch));
+  lastX=e.clientX; lastY=e.clientY;
+});
+['pointerup','pointercancel'].forEach(evt=>canvas.addEventListener(evt,e=>{
+  ptrs.delete(e.pointerId);
+  if(ptrs.size===1){const p=[...ptrs.values()][0];lastX=p.x;lastY=p.y;dragging=true;}else dragging=false;
+}));
+canvas.addEventListener('wheel',e=>{
+  e.preventDefault();
+  zoom *= e.deltaY>0 ? 0.92 : 1.08;
+  zoom=Math.max(.68,Math.min(1.55,zoom));
+},{passive:false});
+
+// ---------- 3D 数学 ----------
+function rot(v){
+  const cy=Math.cos(yaw), sy=Math.sin(yaw), cp=Math.cos(pitch), sp=Math.sin(pitch);
+  // Y yaw
+  let x=v.x*cy-v.z*sy, z=v.x*sy+v.z*cy, y=v.y;
+  // X pitch
+  let y2=y*cp-z*sp, z2=y*sp+z*cp;
+  return {x,y:y2,z:z2};
+}
+function project(v, scale=1){
+  const p=rot(v);
+  const camera=7.5;
+  const K=clamp(Math.min(W/DPR,VH)/380,.7,1.4);
+  const f=520*K*zoom*scale/(camera-p.z);
+  return {x:W/DPR/2+p.x*f, y:VH/2-p.y*f, z:p.z};
+}
+function q3(x,y,z){return{x,y,z}}
+function lerp(a,b,t){return a+(b-a)*t}
+function clamp(x,a,b){return Math.max(a,Math.min(b,x))}
+function ease(t){return t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2}
+
+const cell = 2.05;
+const atoms = [
+  {e:'Si', x:-1.0,y:-1.0,z:-1.0, c:'#8fe7ff', r:.19},
+  {e:'Si', x: 1.0,y:-1.0,z:-1.0, c:'#8fe7ff', r:.19},
+  {e:'Si', x:-1.0,y: 1.0,z:-1.0, c:'#8fe7ff', r:.19},
+  {e:'Si', x:-1.0,y:-1.0,z: 1.0, c:'#8fe7ff', r:.19},
+  {e:'Si', x: 1.0,y: 1.0,z:-1.0, c:'#8fe7ff', r:.19},
+  {e:'Si', x: 1.0,y:-1.0,z: 1.0, c:'#8fe7ff', r:.19},
+  {e:'Si', x:-1.0,y: 1.0,z: 1.0, c:'#8fe7ff', r:.19},
+  {e:'Si', x: 1.0,y: 1.0,z: 1.0, c:'#8fe7ff', r:.19},
+  {e:'Si', x:0,y:0,z:0, c:'#9be9ff', r:.22},
+  {e:'Si', x:.72,y:.72,z:.72, c:'#75d6ff', r:.18}
+];
+
+const basis = [
+  [-1,-1,-1],[1,-1,-1],[-1,1,-1],[1,1,-1],
+  [-1,-1,1],[1,-1,1],[-1,1,1],[1,1,1]
+];
+
+function sx(){return W/DPR}
+function sy(){return VH}
+function clear(){
+  const w=W/DPR,h=H/DPR;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  const g=ctx.createLinearGradient(0,0,0,h);
+  g.addColorStop(0,'#05111f');g.addColorStop(1,'#06111d');
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+  ctx.translate(0,VY);ctx.textAlign='left';ctx.textBaseline='alphabetic';
+}
+
+function line3(a,b,color,width=1,alpha=1,dash=[]){
+  const p1=project(a), p2=project(b);
+  ctx.save();ctx.globalAlpha=alpha;ctx.strokeStyle=color;ctx.lineWidth=width;
+  if(dash.length) ctx.setLineDash(dash);
+  ctx.beginPath();ctx.moveTo(p1.x,p1.y);ctx.lineTo(p2.x,p2.y);ctx.stroke();ctx.restore();
+}
+
+function cubeEdges(size){
+  const h=size/2, pts=[
+    q3(-h,-h,-h),q3(h,-h,-h),q3(h,h,-h),q3(-h,h,-h),
+    q3(-h,-h,h),q3(h,-h,h),q3(h,h,h),q3(-h,h,h)
+  ];
+  const e=[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+  return {pts,e};
+}
+function drawCube(size, color='#4e9dff',alpha=.65,width=1){
+  const c=cubeEdges(size);
+  c.e.forEach((pair,i)=>line3(c.pts[pair[0]],c.pts[pair[1]],color,width,alpha));
+}
+
+function atom(x,y,z,color,r,label,coord){
+  const p=project(q3(x,y,z),1);const dir=p.x>sx()/2?-1:1;
+  const rr = clamp(52*r*zoom/(7.2), 5, 16);
+  const grd=ctx.createRadialGradient(p.x-rr*.35,p.y-rr*.35,rr*.1,p.x,p.y,rr);
+  grd.addColorStop(0,'#ffffff');
+  grd.addColorStop(.18,color);
+  grd.addColorStop(.72,color);
+  grd.addColorStop(1,'rgba(0,0,0,.15)');
+  ctx.save();
+  ctx.shadowColor=color;ctx.shadowBlur=18;ctx.globalAlpha=.95;
+  ctx.fillStyle=grd;ctx.beginPath();ctx.arc(p.x,p.y,rr,0,Math.PI*2);ctx.fill();
+  ctx.shadowBlur=0;
+  ctx.fillStyle='#06111f';ctx.font='700 '+Math.max(8,rr*.72)+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(label,p.x,p.y);
+  if(coord){
+    ctx.strokeStyle='rgba(73,223,255,.4)';ctx.lineWidth=.7;ctx.beginPath();ctx.moveTo(p.x,p.y-rr);ctx.lineTo(p.x+22*dir,p.y-rr-14);ctx.stroke();
+    ctx.fillStyle='#92c9e6';ctx.font='9px ui-monospace,monospace';ctx.textAlign=dir>0?'left':'right';
+    ctx.fillText(coord,p.x+25*dir,p.y-rr-18);
+  }
+  ctx.restore();
+}
+
+function drawGroundGlow(){
+  const w=sx(),h=sy();
+  const g=ctx.createRadialGradient(w/2,h*.57,10,w/2,h*.57,Math.min(w,h)*.40);
+  g.addColorStop(0,'rgba(42,130,220,.14)');
+  g.addColorStop(.55,'rgba(42,130,220,.04)');
+  g.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+}
+
+function step1(){
+  drawGroundGlow();
+  drawCube(cell,'#45caff',.60,1.15);
+  // lattice vectors
+  line3(q3(-1.025,-1.025,-1.025),q3(.2,-1.025,-1.025),COLORS.cyan,1.5,.86);
+  line3(q3(-1.025,-1.025,-1.025),q3(-1.025,.2,-1.025),COLORS.green,1.5,.86);
+  line3(q3(-1.025,-1.025,-1.025),q3(-1.025,-1.025,.2),COLORS.violet,1.5,.86);
+  const pp=project(q3(.25,-1.025,-1.025)); ctx.fillStyle=COLORS.cyan;ctx.font='10px ui-monospace,monospace';ctx.fillText('a₁',pp.x+4,pp.y-5);
+  const pq=project(q3(-1.025,.25,-1.025)); ctx.fillStyle=COLORS.green;ctx.fillText('a₂',pq.x+4,pq.y-5);
+  const pr=project(q3(-1.025,-1.025,.25)); ctx.fillStyle=COLORS.violet;ctx.fillText('a₃',pr.x+4,pr.y-5);
+
+  const sorted=atoms.map(a=>({a,p:rot(q3(a.x*.9,a.y*.9,a.z*.9))})).sort((u,v)=>u.p.z-v.p.z);
+  sorted.forEach(o=>{
+    const a=o.a;
+    atom(a.x*.9,a.y*.9,a.z*.9,a.c,a.r,a.e,
+      (narrow()&&![0,7,8].includes(atoms.indexOf(a))?null:'('+a.x.toFixed(2)+', '+a.y.toFixed(2)+', '+a.z.toFixed(2)+')'));
+  });
+
+  const w=sx(),h=sy();
+  ctx.save();
+  ctx.fillStyle='rgba(145,186,218,.7)';ctx.font='9px ui-monospace,monospace';
+  ctx.textAlign='left';ctx.fillText('a = 5.43 Å',w*.06,h-10);
+  ctx.textAlign='right';ctx.fillText('周期边界 boundary',w*.94,h-10);ctx.textAlign='left';
+  ctx.restore();
+}
+
+function drawGridCube(){
+  const n=11, h=1.03;
+  for(let i=0;i<=n;i++){
+    const t=-h+(2*h*i/n);
+    // xy
+    line3(q3(t,-h,-h),q3(t,h,-h),COLORS.blue,.6,.24);
+    line3(q3(-h,t,-h),q3(h,t,-h),COLORS.blue,.6,.24);
+    // xz
+    line3(q3(t,-h,-h),q3(t,-h,h),COLORS.blue,.6,.21);
+    line3(q3(-h,-h,t),q3(h,-h,t),COLORS.blue,.6,.21);
+    // yz
+    line3(q3(-h,t,-h),q3(-h,t,h),COLORS.blue,.6,.19);
+    line3(q3(-h,-h,t),q3(-h,h,t),COLORS.blue,.6,.19);
+  }
+  drawCube(2.06,'#50cfff',.72,1.15);
+}
+
+function step2(){
+  drawGroundGlow();
+  drawGridCube();
+  // sparse node points
+  for(let x=-5;x<=5;x++){
+    for(let y=-5;y<=5;y++){
+      const z=((x*7+y*3)%9)-4;
+      const p=project(q3(x/5.3,y/5.3,z/20));
+      ctx.fillStyle='rgba(73,223,255,.48)';
+      ctx.fillRect(p.x-1,p.y-1,2,2);
+    }
+  }
+  const w=sx(),h=sy();
+  ctx.save();
+  ctx.fillStyle='#88b7d8';ctx.font='11px ui-monospace,monospace';
+  ctx.fillText('r = (x, y, z) → 网格 index j',w*.06,h-24);
+  ctx.fillStyle='#577897';ctx.font='9px ui-monospace,monospace';
+  ctx.fillText('Nₓ × Nᵧ × N_z = 18 × 18 × 18',w*.06,h-10);
+  ctx.restore();
+}
+
+function gaussian(x,y,z,cx,cy,cz,s=.48){
+  const d=((x-cx)**2+(y-cy)**2+(z-cz)**2)/(2*s*s);
+  return Math.exp(-d);
+}
+function heatColor(v,alpha=.65){
+  // blue -> cyan -> magenta -> warm
+  const t=clamp(v,0,1);
+  let r,g,b;
+  if(t<.35){
+    const q=t/.35;r=Math.round(30+10*q);g=Math.round(90+150*q);b=Math.round(180+70*q);
+  }else if(t<.7){
+    const q=(t-.35)/.35;r=Math.round(40+130*q);g=Math.round(240-90*q);b=Math.round(250+0*q);
+  }else{
+    const q=(t-.7)/.3;r=Math.round(170+80*q);g=Math.round(145-95*q);b=Math.round(250-170*q);
+  }
+  return 'rgba('+r+','+g+','+b+','+alpha+')';
+}
+
+function step3(){
+  drawGridCube();
+  const blobs=[];
+  const count=44;
+  for(let i=0;i<count;i++){
+    const x= -1.0 + (i%11)*.20;
+    const y= -1.0 + (Math.floor(i/11)%4)*.58 - .55;
+    const z= .45*Math.sin(i*1.37);
+    let v=0;
+    for(const a of atoms.slice(0,10)) v+=gaussian(x,y,z,a.x*.55,a.y*.55,a.z*.55,.42);
+    v=clamp(v/3.0,0,1);
+    const p=project(q3(x,y,z));
+    blobs.push({p,v,r:7+v*19});
+  }
+  blobs.sort((a,b)=>a.p.z-b.p.z);
+  blobs.forEach(b=>{
+    const rr=b.r;
+    const g=ctx.createRadialGradient(b.p.x,b.p.y,1,b.p.x,b.p.y,rr);
+    g.addColorStop(0,heatColor(b.v,.64));
+    g.addColorStop(.42,heatColor(b.v,.28));
+    g.addColorStop(1,heatColor(b.v,0));
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(b.p.x,b.p.y,rr,0,Math.PI*2);ctx.fill();
+  });
+  // iso ring
+  const isoCenters=[[-.45,-.25,.1],[.48,.25,-.15],[-.05,.02,-.55]];
+  isoCenters.forEach((v,i)=>{
+    const p=project(q3(v[0],v[1],v[2]));
+    ctx.save();
+    ctx.strokeStyle=i===1?'rgba(255,172,92,.42)':'rgba(104,235,255,.30)';
+    ctx.lineWidth=1.3;ctx.setLineDash([5,4]);
+    ctx.beginPath();ctx.ellipse(p.x,p.y,22+i*8,11+i*4,-.2,0,Math.PI*2);ctx.stroke();ctx.restore();
+  });
+  const w=sx(),h=sy();
+  ctx.fillStyle='#a1c8e2';ctx.font='11px ui-monospace,monospace';ctx.fillText('ρ(x,y,z)',w*.06,h-26);
+  ctx.font='9px ui-monospace,monospace';ctx.fillStyle='#6887a4';
+  const x0=w*.06,gw=Math.min(120,w*.3),lw=ctx.measureText('低密度').width,gx=x0+lw+6;
+  ctx.fillText('低密度',x0,h-10);
+  const grad=ctx.createLinearGradient(gx,0,gx+gw,0);
+  grad.addColorStop(0,'#2d8cff');grad.addColorStop(.5,'#40e8ef');grad.addColorStop(1,'#ff9d5c');
+  ctx.fillStyle=grad;ctx.fillRect(gx,h-16,gw,5);
+  ctx.fillStyle='#6887a4';ctx.fillText('高密度',gx+gw+6,h-10);
+}
+
+function drawMatrix(x,y,s,phase){
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.fillStyle='rgba(8,25,43,.70)';ctx.strokeStyle='rgba(78,164,255,.22)';ctx.lineWidth=1;
+  ctx.roundRect?.(-s*.58,-s*.40,s*1.16,s*.80,12);ctx.fill();ctx.stroke();
+  ctx.font='bold '+Math.round(s*.19)+'px ui-monospace,monospace';ctx.fillStyle='#dcecff';
+  ctx.fillText('H',-s*.44,-s*.18);
+  ctx.fillText('S', s*.22,-s*.18);
+  ctx.font=Math.round(s*.12)+'px ui-monospace,monospace';ctx.fillStyle='#6f91ae';
+  ctx.fillText('[ 2.31  -0.42   0.08 ]',-s*.44,s*.02);
+  ctx.fillText('[ -0.42  1.76  0.14 ]',-s*.44,s*.14);
+  ctx.fillText('[ 0.08   0.14  2.04 ]',-s*.44,s*.26);
+  ctx.strokeStyle='rgba(73,223,255,.42)';
+  ctx.beginPath();ctx.moveTo(s*.02,-s*.33);ctx.lineTo(s*.02,s*.32);ctx.stroke();
+  ctx.restore();
+}
+
+function step4(time){
+  drawGroundGlow();
+  const w=sx(),h=sy(),nr=narrow();
+  const cx=w*.5, cy=nr?h*.34:h*.5, R0=Math.min(w,nr?h*1.3:h);
+  for(let i=0;i<8;i++){
+    const ang=time*.0003+i*Math.PI/4, rr=R0*.24;
+    const x=cx+Math.cos(ang)*rr*.95, y=cy+Math.sin(ang)*rr*.55;
+    ctx.save();ctx.globalAlpha=.45;
+    ctx.fillStyle=i%2?'rgba(143,124,255,.24)':'rgba(73,223,255,.24)';
+    ctx.beginPath();ctx.arc(x,y,nr?14:20,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#9bc6e5';ctx.font='9px ui-monospace,monospace';ctx.textAlign='center';ctx.fillText(i%2?'ψᵢ':'ρ',x,y+3);ctx.restore();
+  }
+  ctx.save();ctx.fillStyle='#dff5ff';ctx.font='700 '+(nr?16:20)+'px ui-monospace,monospace';
+  ctx.textAlign='center';ctx.fillText('H[ρ] ψᵢ = εᵢ S ψᵢ',cx,cy-12);
+  ctx.fillStyle='#6f90ad';ctx.font='10px ui-monospace,monospace';ctx.fillText('广义特征值问题',cx,cy+6);ctx.restore();
+  if(!nr) drawMatrix(cx-w*.22,cy+h*.08,150,time);
+  const ring=R0*.2;
+  ctx.save();ctx.strokeStyle='rgba(73,223,255,.42)';ctx.lineWidth=1.2;
+  ctx.beginPath();ctx.arc(cx,cy,ring,-.7,2.5);ctx.stroke();ctx.restore();
+  ctx.fillStyle='#62dfff';ctx.beginPath();ctx.moveTo(cx,cy+ring+10);ctx.lineTo(cx-5,cy+ring);ctx.lineTo(cx+5,cy+ring);ctx.closePath();ctx.fill();
+  const bx=nr?w*.05:w*.18, by=nr?h*.66:h*.20;
+  ctx.textAlign='left';ctx.fillStyle='#7a9ab7';ctx.font='9px ui-monospace,monospace';
+  ['ρ⁽ⁿ⁾ → V_eff[ρ]','V_eff → H','H → ψᵢ, εᵢ','ψᵢ → ρ⁽ⁿ⁺¹⁾','重复直到 |ΔE| < 容差'].forEach((t,i)=>ctx.fillText(t,bx,by+i*14));
+  const x0=nr?w*.58:w*.62, dx=nr?w*.37/43:3.5, base=nr?h-26:h*.71;
+  ctx.strokeStyle='rgba(79,242,187,.65)';ctx.lineWidth=1.4;ctx.beginPath();
+  for(let i=0;i<44;i++){
+    const x=x0+i*dx, y=base-Math.exp(-i/11)*35-0.6*(0.5+0.5*Math.sin(i*1.7));
+    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+  }
+  ctx.stroke();
+  ctx.fillStyle='#6f92aa';ctx.font='9px ui-monospace,monospace';ctx.fillText('SCF 残差 → 0',x0,nr?h-10:h*.75);
+}
+
+function drawBandPlot(x,y,w,h){
+  ctx.save();
+  ctx.fillStyle='rgba(5,16,29,.72)';ctx.strokeStyle='rgba(78,164,255,.20)';ctx.lineWidth=1;
+  ctx.roundRect?.(x,y,w,h,12);ctx.fill();ctx.stroke();
+  const L=x+40,R=x+w-18,T=y+15,B=y+h-28;
+  ctx.strokeStyle='rgba(86,137,171,.25)';ctx.lineWidth=1;
+  for(let i=0;i<4;i++){const yy=T+(B-T)*i/3;ctx.beginPath();ctx.moveTo(L,yy);ctx.lineTo(R,yy);ctx.stroke();}
+  ctx.beginPath();ctx.moveTo(L,T);ctx.lineTo(L,B);ctx.lineTo(R,B);ctx.stroke();
+  // Fermi level
+  const ef=B-(B-T)*.58;
+  ctx.setLineDash([5,4]);ctx.strokeStyle='rgba(255,196,107,.52)';ctx.beginPath();ctx.moveTo(L,ef);ctx.lineTo(R,ef);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle='#9dbbd2';ctx.font='9px ui-monospace,monospace';ctx.fillText('E (eV)',x+8,y+13);
+  ctx.fillStyle='#d5ebfa';ctx.font='9px ui-monospace,monospace';ctx.fillText('E_F',R-22,ef-5);
+  const fn=[
+    [0.0,.17,.22,.31,.44],[.0,.45,.57,.48,.72],[0.0,.70,.62,.58,.34],
+    [0,.83,.71,.90,.65],[0,.28,.36,.24,.12]
+  ];
+  fn.forEach((arr,idx)=>{
+    ctx.beginPath();ctx.strokeStyle=['#4ce1ff','#7caeff','#9a8dff','#4ff2bb','#ff8ca8'][idx];ctx.lineWidth=1.4;
+    arr.forEach((v,i)=>{
+      const xx=L+(R-L)*(i/(arr.length-1));
+      const yy=T+(B-T)*v;
+      if(i===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);
+    });ctx.stroke();
+  });
+  ctx.fillStyle='#698aa7';ctx.font='8px ui-monospace,monospace';
+  ['Γ','X','W','L','Γ'].forEach((t,i)=>ctx.fillText(t,L+(R-L)*i/4,B+17));
+  ctx.restore();
+}
+
+function drawFermiSurface(cx,cy,r){
+  // parameterized wire surface, projected in screen space with yaw/pitch
+  ctx.save();ctx.translate(cx,cy);
+  for(let j=1;j<9;j++){
+    const vv=Math.PI*j/9;
+    ctx.beginPath();ctx.strokeStyle='rgba(99,170,255,.34)';ctx.lineWidth=1;
+    for(let i=0;i<=48;i++){
+      const u=2*Math.PI*i/48;
+      const rr=r*(.84 + .11*Math.sin(3*u+vv*1.7) + .05*Math.cos(2*vv));
+      let x=rr*Math.sin(vv)*Math.cos(u);
+      let y=rr*Math.sin(vv)*Math.sin(u);
+      let z=rr*.72*Math.cos(vv);
+      const p=rot({x:x/70,y:y/70,z:z/70});
+      const xx=p.x*70, yy=p.y*70;
+      if(i===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);
+    }
+    ctx.stroke();
+  }
+  for(let i=0;i<14;i++){
+    const u=2*Math.PI*i/14;
+    ctx.beginPath();ctx.strokeStyle='rgba(143,124,255,.34)';ctx.lineWidth=1;
+    for(let j=0;j<=40;j++){
+      const v=Math.PI*j/40;
+      const rr=r*(.84+.11*Math.sin(3*u+v*1.7)+.05*Math.cos(2*v));
+      let x=rr*Math.sin(v)*Math.cos(u),y=rr*Math.sin(v)*Math.sin(u),z=rr*.72*Math.cos(v);
+      const p=rot({x:x/70,y:y/70,z:z/70});
+      const xx=p.x*70,yy=p.y*70;
+      if(j===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function step5(time){
+  const w=sx(),h=sy(),nr=narrow();drawGroundGlow();
+  let fx,fy,fr;
+  if(nr){drawBandPlot(w*.04,h*.01,w*.92,h*.50);fx=w*.28;fy=h*.77;fr=Math.min(h*.19,w*.2);}
+  else{drawBandPlot(w*.10,h*.20,w*.44,h*.46);fx=w*.76;fy=h*.49;fr=Math.min(w,h)*.15;}
+  drawFermiSurface(fx,fy,fr);
+  ctx.fillStyle='#9fc4df';ctx.font='11px ui-monospace,monospace';
+  if(nr){
+    ctx.textAlign='left';ctx.fillText('费米面',w*.56,fy-6);
+    ctx.fillStyle='#6485a1';ctx.font='9px ui-monospace,monospace';ctx.fillText('倒空间 / E(k)=E_F',w*.56,fy+10);
+    ctx.fillText('能带结构',w*.06,h*.55);
+  }else{
+    ctx.textAlign='center';ctx.fillText('费米面',w*.76,h*.73);
+    ctx.fillStyle='#6485a1';ctx.font='9px ui-monospace,monospace';ctx.fillText('倒空间 / E(k)=E_F',w*.76,h*.75);
+    ctx.textAlign='left';ctx.fillText('能带结构',w*.12,h*.69);
+  }
+  ctx.textAlign='left';
+  const p=project(q3(.3*Math.sin(time*.001),.2*Math.cos(time*.001),0));
+  ctx.fillStyle='rgba(73,223,255,.15)';ctx.beginPath();ctx.arc(p.x,p.y,18,0,Math.PI*2);ctx.fill();
+}
+
+function render(t){
+  layout();clear();
+  if(autoRotate && !dragging) yaw += 0.0013;
+  if(currentStep===0) step1();
+  else if(currentStep===1) step2();
+  else if(currentStep===2) step3();
+  else if(currentStep===3) step4(t);
+  else step5(t);
+  requestAnimationFrame(render);
+}
+setStep(0);
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
